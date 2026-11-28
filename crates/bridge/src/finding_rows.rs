@@ -13,13 +13,67 @@ use std::fmt::{self, Write as _};
 const COLUMNS: [&str; 4] = ["?body", "?record", "?at", "?value"];
 const COUNT_COLUMN: &str = "?count";
 
+/// A finding's `sh:value`, as the term it is: a plain string never equals a typed one, an
+/// integer a string, or an IRI a literal.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum Value {
+    Plain(String),
+    Typed(String, String),
+    Language(String, String),
+    Iri(String),
+}
+
+impl fmt::Display for Value {
+    /// In the form a cell is written: N-Triples.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Plain(text) => f.write_str(&escaped(text)),
+            Value::Typed(text, datatype) => write!(f, "{}^^<{datatype}>", escaped(text)),
+            Value::Language(text, tag) => write!(f, "{}@{tag}", escaped(text)),
+            Value::Iri(iri) => write!(f, "<{iri}>"),
+        }
+    }
+}
+
+impl Value {
+    fn of(term: &Term) -> std::result::Result<Self, String> {
+        match term {
+            Term::NamedNode(named) => Ok(Value::Iri(named.as_str().to_owned())),
+            Term::Literal(literal) => Ok(match literal.language() {
+                Some(tag) => Value::Language(literal.value().to_owned(), tag.to_owned()),
+                None if literal.datatype() == xsd::STRING => {
+                    Value::Plain(literal.value().to_owned())
+                }
+                None => Value::Typed(
+                    literal.value().to_owned(),
+                    literal.datatype().as_str().to_owned(),
+                ),
+            }),
+            other => Err(format!("its sh:value {other} is no IRI and no literal")),
+        }
+    }
+
+    fn term(&self) -> Result<Term> {
+        Ok(match self {
+            Value::Plain(text) => Literal::new_simple_literal(text).into(),
+            Value::Typed(text, datatype) => {
+                Literal::new_typed_literal(text, NamedNode::new(datatype)?).into()
+            }
+            Value::Language(text, tag) => Literal::new_language_tagged_literal(text, tag)
+                .map_err(|why| crate::error::Error::adapter(format!("{tag:?}: {why}")))?
+                .into(),
+            Value::Iri(iri) => NamedNode::new(iri)?.into(),
+        })
+    }
+}
+
 /// What a finding says that a test about it compares.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct Row {
     pub(crate) body: String,
     pub(crate) record: String,
     pub(crate) at: Option<String>,
-    pub(crate) value: Option<String>,
+    pub(crate) value: Option<Value>,
     pub(crate) count: Option<u64>,
 }
 
@@ -38,7 +92,7 @@ impl Row {
     fn detail(&self) -> Option<String> {
         let parts: Vec<String> = [
             self.at.as_ref().map(|at| format!("within {at:?}")),
-            self.value.as_ref().map(|value| format!("value {value:?}")),
+            self.value.as_ref().map(|value| format!("value {value}")),
             self.count.map(|count| format!("count {count}")),
         ]
         .into_iter()
@@ -168,7 +222,9 @@ fn row_of(description: &Description<'_>, annotation: &Term) -> std::result::Resu
             "rdf:value on its refinement",
         )?)),
     };
-    let value = at_most_one(&said(annotation, SH_VALUE), "sh:value")?.map(text);
+    let value = at_most_one(&said(annotation, SH_VALUE), "sh:value")?
+        .map(Value::of)
+        .transpose()?;
     let count = match at_most_one(
         &said(annotation, CASCADE_OCCURRENCE_COUNT),
         "cascade:occurrenceCount",
@@ -181,7 +237,8 @@ fn row_of(description: &Description<'_>, annotation: &Term) -> std::result::Resu
                 .parse::<u64>()
                 .map_err(|_| format!("its cascade:occurrenceCount {written:?} is no count"))?,
         ),
-    };
+    }
+    .filter(|count| *count != 1);
     Ok(Row {
         body,
         record,
@@ -229,8 +286,7 @@ pub(crate) fn as_findings(rows: &[Row], selectors: SelectorType) -> Result<Vec<Q
         quads.push(about(&target, OA_HAS_SELECTOR, Term::from(selector))?);
         quads.push(about(&annotation, OA_HAS_BODY, body)?);
         if let Some(value) = &row.value {
-            let value = Term::from(Literal::new_simple_literal(value));
-            quads.push(about(&annotation, SH_VALUE, value)?);
+            quads.push(about(&annotation, SH_VALUE, value.term()?)?);
         }
         if let Some(count) = row.count {
             let count = Literal::new_typed_literal(count.to_string(), xsd::INTEGER);
@@ -292,6 +348,61 @@ fn unescaped(cell: &str) -> std::result::Result<String, String> {
     Ok(text)
 }
 
+/// An IRI as a cell holds it, without its angle brackets.
+fn bracketed(cell: &str) -> Option<&str> {
+    cell.strip_prefix('<')
+        .and_then(|rest| rest.strip_suffix('>'))
+        .filter(|iri| !iri.is_empty() && !iri.contains(['<', '>', '"', ' ', '\t']))
+}
+
+/// A value's cell: a quoted string is a plain string; any other term is written as N-Triples
+/// writes it, `"text"^^<datatype>`, `"text"@language` or `<iri>`.
+fn value_of_cell(cell: &str) -> std::result::Result<Value, String> {
+    if cell.starts_with('<') {
+        return bracketed(cell)
+            .map(|iri| Value::Iri(iri.to_owned()))
+            .ok_or_else(|| format!("{cell:?} is not an IRI in angle brackets"));
+    }
+    if !cell.starts_with('"') {
+        return Err(format!(
+            "{cell:?} is not a quoted string, an IRI in angle brackets, or a quoted string followed by ^^<datatype> or @language"
+        ));
+    }
+    let mut closing = None;
+    let mut chars = cell.char_indices().skip(1);
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '"' => {
+                closing = Some(at);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let closing = closing.ok_or_else(|| format!("{cell:?} has no closing quote"))?;
+    let text = unescaped(&cell[..=closing])?;
+    match &cell[closing + 1..] {
+        "" => Ok(Value::Plain(text)),
+        after if after.starts_with("^^") => bracketed(&after[2..])
+            .map(|datatype| Value::Typed(text, datatype.to_owned()))
+            .ok_or_else(|| format!("{cell:?} holds {after:?} after its string, where a datatype is ^^<iri>")),
+        after
+            if after.strip_prefix('@').is_some_and(|tag| {
+                tag.starts_with(|c: char| c.is_ascii_alphabetic())
+                    && tag.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            }) =>
+        {
+            Ok(Value::Language(text, after[1..].to_ascii_lowercase()))
+        }
+        after => Err(format!(
+            "{cell:?} holds a quote that is not written \\\", or {after:?} after its closing quote, where only ^^<datatype> or @language may follow"
+        )),
+    }
+}
+
 fn escaped(text: &str) -> String {
     let mut cell = String::from('"');
     for c in text.chars() {
@@ -345,10 +456,7 @@ pub(crate) fn parse(text: &str) -> std::result::Result<Vec<Row>, String> {
                 ));
             }
             let said = |why: String| format!("line {number}: {why}");
-            let body = cells[0]
-                .strip_prefix('<')
-                .and_then(|rest| rest.strip_suffix('>'))
-                .filter(|iri| !iri.is_empty() && !iri.contains(['<', '>', '"', ' ', '\t']))
+            let body = bracketed(cells[0])
                 .ok_or_else(|| said(format!("{:?} is not an IRI in angle brackets", cells[0])))?;
             let optional = |cell: &str| {
                 if cell.is_empty() {
@@ -366,12 +474,17 @@ pub(crate) fn parse(text: &str) -> std::result::Result<Vec<Row>, String> {
                         .filter(|count| *count > 0 && written.chars().all(|c| c.is_ascii_digit()))
                         .ok_or_else(|| said(format!("{written:?} is no count")))?,
                 ),
-            };
+            }
+            .filter(|count| *count != 1);
             Ok(Row {
                 body: body.to_owned(),
                 record: unescaped(cells[1]).map_err(said)?,
                 at: optional(cells[2])?,
-                value: optional(cells[3])?,
+                value: Some(cells[3])
+                    .filter(|cell| !cell.is_empty())
+                    .map(value_of_cell)
+                    .transpose()
+                    .map_err(said)?,
                 count,
             })
         })
@@ -386,14 +499,13 @@ pub(crate) fn write(rows: &[Row]) -> String {
     let mut file = header(with_count);
     file.push('\n');
     for row in &sorted {
-        let optional = |cell: &Option<String>| cell.as_deref().map(escaped).unwrap_or_default();
         let _ = write!(
             file,
             "<{}>\t{}\t{}\t{}",
             row.body,
             escaped(&row.record),
-            optional(&row.at),
-            optional(&row.value)
+            row.at.as_deref().map(escaped).unwrap_or_default(),
+            row.value.as_ref().map(Value::to_string).unwrap_or_default()
         );
         if with_count {
             let _ = write!(
@@ -488,14 +600,14 @@ impl Difference {
 
 #[cfg(test)]
 mod tests {
-    use super::{difference, parse, write, Row};
+    use super::{difference, parse, write, Row, Value};
 
     fn row(record: &str, at: Option<&str>, value: Option<&str>, count: Option<u64>) -> Row {
         Row {
             body: "urn:example:gap".to_owned(),
             record: record.to_owned(),
             at: at.map(str::to_owned),
-            value: value.map(str::to_owned),
+            value: value.map(|text| Value::Plain(text.to_owned())),
             count,
         }
     }
@@ -519,11 +631,53 @@ mod tests {
                         Some(3),
                     ),
                     row("/a", None, Some(""), None),
-                    row("/ünï/😀", Some("x"), None, Some(1)),
+                    row("/ünï/😀", Some("x"), None, Some(2)),
                 ];
                 let mut sorted = rows.clone();
                 sorted.sort();
                 assert_eq!(parse(&write(&rows)).expect("the rows read back"), sorted);
+            }
+
+            #[test]
+            fn reads_back_each_kind_of_value_as_the_term_it_is() {
+                let all = [
+                    Value::Plain("1234567893".to_owned()),
+                    Value::Typed(
+                        "1234567893".to_owned(),
+                        "http://hl7.org/fhir/sid/us-npi".to_owned(),
+                    ),
+                    Value::Typed(
+                        "tab\there \"quoted\" back\\slash".to_owned(),
+                        "urn:ietf:rfc:3986".to_owned(),
+                    ),
+                    Value::Language("bonjour\n".to_owned(), "fr-ca".to_owned()),
+                    Value::Iri("urn:example:somewhere".to_owned()),
+                ];
+                let rows: Vec<Row> = all
+                    .iter()
+                    .map(|value| Row {
+                        value: Some(value.clone()),
+                        ..row("/a", None, None, None)
+                    })
+                    .collect();
+                let mut sorted = rows.clone();
+                sorted.sort();
+                let written = write(&rows);
+                assert_eq!(
+                    parse(&written).expect("the rows read back"),
+                    sorted,
+                    "{written}"
+                );
+                assert!(
+                    written.contains("\t\"1234567893\"^^<http://hl7.org/fhir/sid/us-npi>\n"),
+                    "{written}"
+                );
+                assert!(
+                    written.contains(
+                        "\"tab\\there \\\"quoted\\\" back\\\\slash\"^^<urn:ietf:rfc:3986>"
+                    ),
+                    "{written}"
+                );
             }
 
             #[test]
@@ -578,6 +732,18 @@ mod tests {
                     (
                         &format!("{header}<urn:example:gap>\t\"/a\"\t\t\n\n"),
                         "line 3 has 1 cell(s)",
+                    ),
+                    (
+                        &format!("{header}<urn:example:gap>\t\"/a\"\t\t\"a\"^^urn:x\n"),
+                        "after its string, where a datatype is ^^<iri>",
+                    ),
+                    (
+                        &format!("{header}<urn:example:gap>\t\"/a\"\t\t\"a\"@\n"),
+                        "only ^^<datatype> or @language may follow",
+                    ),
+                    (
+                        &format!("{header}<urn:example:gap>\t\"/a\"\t\t6\n"),
+                        "line 2: \"6\" is not a quoted string",
                     ),
                     (
                         "?body\t?record\t?at\t?value\t?count\n<urn:example:gap>\t\"/a\"\t\t\t0\n",
