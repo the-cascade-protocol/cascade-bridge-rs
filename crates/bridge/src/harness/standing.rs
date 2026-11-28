@@ -82,7 +82,7 @@ pub(crate) fn problems(
         };
         if !lists_findings {
             problems.insert(format!(
-                "{what}: {} (a test lists it in a bridge:expectedFindingRows)",
+                "{what}: {}; if the input is meant to break it, list it in the test's bridge:expectedFindingRows (`convert --finding-rows` writes the file)",
                 said(finding)
             ));
         }
@@ -118,6 +118,7 @@ mod tests {
             value: value.map(str::to_owned),
             path: None,
             focus: None,
+            beyond: Vec::new(),
             row: Err("not a row".to_owned()),
         }
     }

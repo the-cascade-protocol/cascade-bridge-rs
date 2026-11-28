@@ -1,10 +1,11 @@
 use crate::annotation::SelectorType;
 use crate::error::Result;
 use crate::terms::{
-    CASCADE_OCCURRENCE_COUNT, OA_ANNOTATION, OA_HAS_BODY, OA_HAS_SELECTOR, OA_HAS_TARGET,
-    OA_REFINED_BY, RDF_TYPE, RDF_VALUE, SH_FOCUS_NODE, SH_RESULT_PATH, SH_RESULT_SEVERITY,
-    SH_VALUE,
+    CASCADE_OCCURRENCE_COUNT, CASCADE_SOURCE_PATH_NOT_ACCOUNTED, OA_ANNOTATION, OA_HAS_BODY,
+    OA_HAS_SELECTOR, OA_HAS_TARGET, OA_MOTIVATED_BY, OA_REFINED_BY, RDF_TYPE, RDF_VALUE,
+    SH_FOCUS_NODE, SH_INFO, SH_RESULT_PATH, SH_RESULT_SEVERITY, SH_VALUE,
 };
+use crate::validate::names_a_schema_rule;
 use oxrdf::vocab::xsd;
 use oxrdf::{BlankNode, GraphName, Literal, NamedNode, NamedOrBlankNode, Quad, Term};
 use std::collections::{BTreeMap, HashMap};
@@ -12,6 +13,23 @@ use std::fmt::{self, Write as _};
 
 const COLUMNS: [&str; 4] = ["?body", "?record", "?at", "?value"];
 const COUNT_COLUMN: &str = "?count";
+
+/// What a finding says besides its row, and what a row therefore does not hold: the
+/// Bridge's own structure of a finding, and the two things a test about it is told apart by.
+const BESIDE_THE_ROW: [&str; 9] = [
+    RDF_TYPE,
+    OA_HAS_TARGET,
+    OA_HAS_BODY,
+    OA_MOTIVATED_BY,
+    SH_RESULT_SEVERITY,
+    SH_VALUE,
+    CASCADE_OCCURRENCE_COUNT,
+    SH_RESULT_PATH,
+    SH_FOCUS_NODE,
+];
+
+const SHACL: &str = "http://www.w3.org/ns/shacl#";
+const BRIDGE: &str = "https://ns.cascadeprotocol.org/bridge/v1-draft#";
 
 /// A finding's `sh:value`, as the term it is: a plain string never equals a typed one, an
 /// integer a string, or an IRI a literal.
@@ -110,6 +128,9 @@ pub(crate) struct Finding {
     pub(crate) value: Option<String>,
     pub(crate) path: Option<String>,
     pub(crate) focus: Option<String>,
+    /// What it says that a row cannot hold: each predicate beyond [`BESIDE_THE_ROW`], and
+    /// the severity where it is said more than once.
+    pub(crate) beyond: Vec<String>,
     pub(crate) row: std::result::Result<Row, String>,
 }
 
@@ -126,11 +147,17 @@ fn described(quads: &[Quad]) -> Description<'_> {
     description
 }
 
+fn subject_of(node: &Term) -> Option<NamedOrBlankNode> {
+    match node {
+        Term::NamedNode(named) => Some(NamedOrBlankNode::from(named.clone())),
+        Term::BlankNode(blank) => Some(NamedOrBlankNode::from(blank.clone())),
+        _ => None,
+    }
+}
+
 fn objects_of<'a>(description: &Description<'a>, node: &Term, predicate: &str) -> Vec<&'a Term> {
-    let subject = match node {
-        Term::NamedNode(named) => NamedOrBlankNode::from(named.clone()),
-        Term::BlankNode(blank) => NamedOrBlankNode::from(blank.clone()),
-        _ => return Vec::new(),
+    let Some(subject) = subject_of(node) else {
+        return Vec::new();
     };
     description
         .get(&subject)
@@ -196,7 +223,18 @@ fn finding(description: &Description<'_>, annotation: &Term) -> Finding {
             .map(text)
     };
     let row = row_of(description, annotation);
+    let mut beyond: Vec<String> = Vec::new();
+    let said_by = subject_of(annotation).and_then(|node| description.get(&node));
+    for (predicate, _) in said_by.into_iter().flatten() {
+        if !BESIDE_THE_ROW.contains(predicate) && !beyond.iter().any(|b| b == predicate) {
+            beyond.push((*predicate).to_owned());
+        }
+    }
+    if said(SH_RESULT_SEVERITY).len() > 1 {
+        beyond.push(SH_RESULT_SEVERITY.to_owned());
+    }
     Finding {
+        beyond,
         body: kept(OA_HAS_BODY).unwrap_or_default(),
         severity: kept(SH_RESULT_SEVERITY),
         value: kept(SH_VALUE),
@@ -248,9 +286,46 @@ fn row_of(description: &Description<'_>, annotation: &Term) -> std::result::Resu
     })
 }
 
-/// The rows of findings, each finding sayable as one; otherwise why not.
-pub(crate) fn rows_of(findings: &[Finding]) -> std::result::Result<Vec<Row>, String> {
-    findings.iter().map(|one| one.row.clone()).collect()
+/// Whether the Bridge itself, and no adapter's findings query, writes findings of the body.
+fn written_by_the_bridge(body: &str) -> bool {
+    body.starts_with(SHACL)
+        || body.starts_with(BRIDGE)
+        || body == CASCADE_SOURCE_PATH_NOT_ACCOUNTED
+        || names_a_schema_rule(body)
+}
+
+/// The rows of findings, each finding sayable as one; otherwise why not. A finding is
+/// sayable only where nothing it says goes uncompared: a row holds no predicate beyond
+/// [`BESIDE_THE_ROW`], and no severity but the one its body declares (`declared`, by the
+/// concepts of the adapter's gap scheme, else `sh:Info`) for a finding a findings query or
+/// the gap scheme writes.
+pub(crate) fn rows_of(
+    findings: &[Finding],
+    declared: &HashMap<String, String>,
+) -> std::result::Result<Vec<Row>, String> {
+    findings
+        .iter()
+        .map(|one| {
+            let row = one.row.clone()?;
+            let this = || format!("the finding {row}");
+            if let Some(predicate) = one.beyond.first() {
+                return Err(format!(
+                    "{} carries <{predicate}>, which a row cannot hold",
+                    this()
+                ));
+            }
+            if let Some(severity) = one.severity.as_deref().filter(|_| !written_by_the_bridge(&one.body)) {
+                let wanted = declared.get(&one.body).map_or(SH_INFO, String::as_str);
+                if severity != wanted {
+                    return Err(format!(
+                        "{} is at <{severity}>, where its body declares <{wanted}>; a row cannot hold a severity other than the one its body declares",
+                        this()
+                    ));
+                }
+            }
+            Ok(row)
+        })
+        .collect()
 }
 
 /// The findings the rows say, in the form a conversion writes them, so that the same

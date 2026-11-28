@@ -265,7 +265,9 @@ impl Entry<'_> {
                 ),
             ));
         }
-        let rows = |findings: &[Quad]| finding_rows::rows_of(&finding_rows::read(findings));
+        let rows = |findings: &[Quad]| {
+            finding_rows::rows_of(&finding_rows::read(findings), &self.setup.gap_severities)
+        };
         let (wanted, got) = match (rows(&want.findings), rows(&got.findings)) {
             (Ok(wanted), Ok(got)) => (wanted, got),
             (Err(why), _) | (_, Err(why)) => {
