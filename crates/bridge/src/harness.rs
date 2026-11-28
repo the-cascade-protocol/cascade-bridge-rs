@@ -15,11 +15,11 @@ use crate::run::{convert_with, prepare, Asked, Conversion, Prepared, Source};
 use crate::terms::{
     BRIDGE_ARRIVED_AS, BRIDGE_CONVERSION, BRIDGE_CONVERSION_WRITES_WHAT_THE_ACCOUNTING_CARRIES,
     BRIDGE_DATASET, BRIDGE_ENVELOPE, BRIDGE_EXPECTED_FINDINGS, BRIDGE_EXPECTED_FINDING_ROWS,
-    BRIDGE_EXPECTED_GRAPH, BRIDGE_FACTS, BRIDGE_IDENTITY_RELATION_TEST, BRIDGE_INPUT,
-    BRIDGE_INPUT_ONLY, BRIDGE_ISOMORPHIC, BRIDGE_SAME_RECORD, BRIDGE_SELECTOR, BRIDGE_SPARQL_1_1,
-    BRIDGE_TESTS_UNACCOUNTED_SOURCE_PATH, MF_ACTION, MF_ENTRIES, MF_NAME, MF_RESULT,
-    OA_HAS_SELECTOR, PROV_AGENT, PROV_HAD_PLAN, PROV_QUALIFIED_ASSOCIATION, PROV_SPECIALIZATION_OF,
-    RDF_TYPE, RDF_VALUE,
+    BRIDGE_EXPECTED_GRAPH, BRIDGE_FACTS, BRIDGE_FINDINGS_ARE_WHAT_THE_TEST_NAMES,
+    BRIDGE_IDENTITY_RELATION_TEST, BRIDGE_INPUT, BRIDGE_INPUT_ONLY, BRIDGE_ISOMORPHIC,
+    BRIDGE_SAME_RECORD, BRIDGE_SELECTOR, BRIDGE_SPARQL_1_1, BRIDGE_TESTS_UNACCOUNTED_SOURCE_PATH,
+    MF_ACTION, MF_ENTRIES, MF_NAME, MF_RESULT, OA_HAS_SELECTOR, PROV_AGENT, PROV_HAD_PLAN,
+    PROV_QUALIFIED_ASSOCIATION, PROV_SPECIALIZATION_OF, RDF_TYPE, RDF_VALUE,
 };
 use oxigraph::model::{Graph, NamedOrBlankNode, Quad, Term};
 use oxrdfio::{RdfFormat, RdfParser};
@@ -491,7 +491,7 @@ impl Entry<'_> {
             outcome,
             format!("{graph_text}; {findings_text}{standing}{not_met}{detect}"),
             unmet,
-            false,
+            !findings_ok || !problems.is_empty(),
         ))
     }
 }
@@ -507,6 +507,9 @@ impl EntryResult {
         let mut checks = Vec::new();
         if !self.unmet.is_empty() {
             checks.push(BRIDGE_CONVERSION_WRITES_WHAT_THE_ACCOUNTING_CARRIES);
+        }
+        if self.notes_failed {
+            checks.push(BRIDGE_FINDINGS_ARE_WHAT_THE_TEST_NAMES);
         }
         checks
     }

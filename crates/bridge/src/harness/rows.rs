@@ -675,8 +675,8 @@ mod tests {
             #[test]
             fn fails_an_entry_whose_turtle_notes_differ_from_its_findings_by_the_findings_check() {
                 let mut case = Case::of("order.xml", "order.ttl");
-                case.result =
-                    "bridge:expectedFindings <findings/order-missing-a-note-finding.ttl>".to_owned();
+                case.result = "bridge:expectedFindings <findings/order-missing-a-note-finding.ttl>"
+                    .to_owned();
                 let result = case.judged();
                 assert_eq!(failed_by(&result), [NOTES_CHECK], "{}", said(&result));
             }
