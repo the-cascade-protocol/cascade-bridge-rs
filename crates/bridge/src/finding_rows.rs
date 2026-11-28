@@ -831,6 +831,58 @@ mod tests {
             }
 
             #[test]
+            fn refuses_when_the_file_is_read_what_cannot_be_a_term_naming_its_line() {
+                let header = "?body\t?record\t?at\t?value\n";
+                for (written, said) in [
+                    (
+                        format!("{header}<urn:example:gap>\t\"\\u+041\"\t\t\n"),
+                        "line 2: ",
+                    ),
+                    (
+                        format!("{header}<urn:example:gap>\t\"/a\"\t\t\"\\U+0000041\"\n"),
+                        "line 2: ",
+                    ),
+                    (
+                        format!("{header}<urn:example:gap>\t\"/a\"\t\t\"b\"@abcdefghi\n"),
+                        "line 2: ",
+                    ),
+                    (
+                        format!("{header}<urn:example:gap>\t\"/a\"\t\t\"b\"@en-a\n"),
+                        "line 2: ",
+                    ),
+                    (
+                        format!("{header}<urn:example:gap>\t\"/a\"\t\t\"1\"^^<int>\n"),
+                        "line 2: ",
+                    ),
+                    (
+                        "?body\t?record\t?at\t?value\t?count\n<urn:example:gap>\t\"/a\"\t\t\t18446744073709551616\n"
+                            .to_owned(),
+                        "line 2: \"18446744073709551616\" is no count",
+                    ),
+                ] {
+                    let refused = parse(&written).expect_err(&written);
+                    assert!(refused.contains(said), "{written:?}: {refused}");
+                }
+            }
+
+            #[test]
+            fn reads_a_unicode_escape_of_hex_digits_a_well_formed_tag_and_an_absolute_datatype() {
+                let rows = parse(
+                    "?body\t?record\t?at\t?value\n<urn:example:gap>\t\"\\u0041\"\t\t\"b\"@en-GB\n<urn:example:gap>\t\"/a\"\t\t\"1\"^^<urn:x:int>\n",
+                )
+                .expect("two rows");
+                assert_eq!(rows[0].record, "A");
+                assert_eq!(
+                    rows[0].value,
+                    Some(Value::Language("b".to_owned(), "en-gb".to_owned()))
+                );
+                assert_eq!(
+                    rows[1].value,
+                    Some(Value::Typed("1".to_owned(), "urn:x:int".to_owned()))
+                );
+            }
+
+            #[test]
             fn counts_a_row_written_twice_and_listed_once_as_one_extra() {
                 let once = [row("/a", None, None, None)];
                 let twice = [row("/a", None, None, None), row("/a", None, None, None)];
