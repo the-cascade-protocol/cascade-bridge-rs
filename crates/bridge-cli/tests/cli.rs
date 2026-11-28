@@ -634,6 +634,52 @@ mod writing_findings {
         assert!(!rows_written_for("two.xml").contains("?count"));
     }
 
+    /// refuses a finding a row cannot hold, naming it, where the note query says more than a row does
+    #[test]
+    fn refuses_a_finding_a_row_cannot_hold_naming_it() {
+        let ends = "sh:resultSeverity sh:Info .\n}";
+        for (rewrite, said) in [
+            (
+                "sh:resultSeverity sh:Info ;\n    sh:resultMessage \"a message\" .\n}",
+                "http://www.w3.org/ns/shacl#resultMessage",
+            ),
+            (
+                "sh:resultSeverity sh:Warning .\n}",
+                "http://www.w3.org/ns/shacl#Warning",
+            ),
+        ] {
+            let scratch = scratch();
+            let adapter = scratch.path().join("adapter");
+            copied_to(&tiny(), &adapter);
+            let query = adapter.join("mapping/item-note-findings.rq");
+            let text = std::fs::read_to_string(&query).expect("the note query");
+            assert!(
+                text.contains(ends),
+                "the note query ends as the rewrite expects"
+            );
+            std::fs::write(&query, text.replace(ends, rewrite)).expect("the rewritten query");
+            let written = scratch.path().join("rows.tsv");
+            let run = cascade_bridge(&[
+                "convert",
+                &adapter.to_string_lossy(),
+                &adapter.join("fixtures/in/two.xml").to_string_lossy(),
+                "--vocabularies",
+                &vocabularies().to_string_lossy(),
+                "--finding-rows",
+                &written.to_string_lossy(),
+            ]);
+            let stderr = String::from_utf8_lossy(&run.stderr);
+            assert_ne!(run.status.code(), Some(0), "{said}: {stderr}");
+            for named in [
+                "urn:example:catalog#noteHasNoTerm",
+                said,
+                "a row cannot hold",
+            ] {
+                assert!(stderr.contains(named), "{named}: {stderr}");
+            }
+        }
+    }
+
     /// prints `Rows` and the file's path between `Findings` and `Graph`
     #[test]
     fn prints_rows_and_the_files_path_between_findings_and_graph() {

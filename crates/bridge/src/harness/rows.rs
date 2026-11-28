@@ -475,6 +475,41 @@ mod tests {
             }
 
             #[test]
+            fn refuses_to_compare_a_finding_that_carries_a_predicate_a_row_cannot_hold() {
+                let result = two()
+                    .the_note_finding_also("sh:resultMessage \"worse than it was\"")
+                    .rows(&borrowed(&the_rows_of_two()))
+                    .judged();
+                assert_eq!(result.outcome, Outcome::Failed, "{}", said(&result));
+                for named in [
+                    "findings not compared",
+                    &format!("<{CATALOG}noteHasNoTerm>"),
+                    &format!("<{SHACL}resultMessage>"),
+                    "a row cannot hold",
+                ] {
+                    assert!(said(&result).contains(named), "{named}: {}", said(&result));
+                }
+            }
+
+            #[test]
+            fn refuses_to_compare_a_finding_at_a_severity_other_than_the_one_its_body_declares() {
+                let result = two()
+                    .the_note_finding_at("Warning")
+                    .rows(&borrowed(&the_rows_of_two()))
+                    .judged();
+                assert_eq!(result.outcome, Outcome::Failed, "{}", said(&result));
+                for named in [
+                    "findings not compared",
+                    &format!("<{CATALOG}noteHasNoTerm>"),
+                    &format!("<{SHACL}Warning>"),
+                    &format!("<{SHACL}Info>"),
+                    "a row cannot hold",
+                ] {
+                    assert!(said(&result).contains(named), "{named}: {}", said(&result));
+                }
+            }
+
+            #[test]
             fn refuses_a_test_that_names_both_a_findings_file_and_a_rows_file() {
                 let result = two()
                     .rows(&borrowed(&the_rows_of_two()))
