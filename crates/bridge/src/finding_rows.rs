@@ -714,7 +714,8 @@ mod tests {
 
             /// Each file of the specification's table of rows files is read to its verdict: refused
             /// with the line its verdict names, or read as the rows it lists.
-            // tests/finding-rows/ is a copy of fixtures/finding-rows/ in the-cascade-protocol/cascade-bridge-spec, the authority.
+            // tests/finding-rows/ is a copy of fixtures/finding-rows/ in the-cascade-protocol/cascade-bridge-spec, the authority;
+            // `holds_the_librarys_copy_of_the_table_byte_for_byte_to_the_specifications_folder` (bridge-cli's specification_vector.rs) fails when they differ.
             #[test]
             fn reads_each_rows_file_of_the_specifications_table_to_its_verdict() {
                 use crate::fixtures::fixture;
