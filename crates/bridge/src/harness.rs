@@ -294,6 +294,60 @@ impl Entry<'_> {
         })
     }
 
+    /// Whether the findings are the Turtle notes the test names, and what that says.
+    fn notes_compared(
+        &self,
+        iri: &str,
+        bytes: &[u8],
+        produced: Vec<Quad>,
+        annotations: usize,
+    ) -> Result<(bool, String)> {
+        let want = graph_at(&self.resolver.read(iri)?, iri)?;
+        let wanted = annotation::annotations(&want);
+        // Two addresses that select one node are one address.
+        let source = self.setup.syntax.decode(bytes)?;
+        let spelled = self.setup.syntax.respelling(&source);
+        let want = spelled.respelled(want);
+        let got = spelled.respelled(produced);
+        let missed: Vec<String> = want
+            .missed
+            .iter()
+            .map(|said| format!("expected {said}"))
+            .chain(got.missed.iter().map(|said| format!("produced {said}")))
+            .collect();
+        if !missed.is_empty() {
+            return Ok((
+                false,
+                format!(
+                    "findings not compared: {} address(es) select other than one node of bridge:input, which is what a finding is about ({})",
+                    missed.len(),
+                    sample(&missed, 4, LINE)
+                ),
+            ));
+        }
+        let want = canonical_parts(want.findings)?;
+        let got = canonical_parts(got.findings)?;
+        let missing = beyond(&want, &got);
+        let extra = beyond(&got, &want);
+        Ok(if missing.is_empty() && extra.is_empty() {
+            (
+                true,
+                format!("findings isomorphic ({wanted} annotation(s))"),
+            )
+        } else {
+            (
+                false,
+                format!(
+                    "findings differ: {annotations} annotation(s) produced, {wanted} expected; {} finding(s) missing, {} extra (missing: {}; extra: {})",
+                    missing.len(),
+                    extra.len(),
+                    sample(&missing, 1, FINDING),
+                    sample(&extra, 1, FINDING)
+                ),
+            )
+        })
+    }
+
     fn related(&self, action: Option<&NamedOrBlankNode>) -> Result<Judged> {
         let graph = self.graph;
         let conversions: Vec<NamedOrBlankNode> = action
@@ -335,16 +389,16 @@ impl Entry<'_> {
         } else {
             Outcome::Failed
         };
-        Ok((
+        Ok(Judged {
             outcome,
-            format!(
+            description: format!(
                 "the conversions name {first} and {second}, which must be {}{}",
                 if same { "one record" } else { "two records" },
                 not_met(&unmet)
             ),
-            unmet.iter().map(ToString::to_string).collect(),
-            false,
-        ))
+            unmet: unmet.iter().map(ToString::to_string).collect(),
+            notes_failed: false,
+        })
     }
 
     fn judge(&self, type_iri: &str) -> Result<Judged> {
@@ -365,21 +419,21 @@ impl Entry<'_> {
         let unmet: Vec<String> = run.unmet.iter().map(ToString::to_string).collect();
 
         if type_iri == BRIDGE_INPUT_ONLY {
-            return Ok((
-                if unmet.is_empty() {
+            return Ok(Judged {
+                outcome: if unmet.is_empty() {
                     Outcome::CantTell
                 } else {
                     Outcome::Failed
                 },
-                format!(
+                description: format!(
                     "input-only: {} unit(s), {} triples and {} finding(s) recorded, not judged (bridge:InputOnlyTest){not_met}{detect}",
                     run.units,
                     run.triples(),
                     run.annotations()
                 ),
                 unmet,
-                false,
-            ));
+                notes_failed: false,
+            });
         }
 
         let result = objects(graph, &self.node, MF_RESULT)?
@@ -427,47 +481,17 @@ impl Entry<'_> {
         let mut findings_text =
             "findings not compared: the entry names no bridge:expectedFindingRows or bridge:expectedFindings"
                 .to_owned();
-        if let Some(iri) = rows_iri {
-            (findings_ok, findings_text) = self.rows_compared(&iri, &bytes, run.findings)?;
-        } else if let Some(iri) = findings_iri {
-            let want = graph_at(&self.resolver.read(&iri)?, &iri)?;
-            let wanted = annotation::annotations(&want);
-            // Two addresses that select one node are one address.
-            let source = self.setup.syntax.decode(&bytes)?;
-            let spelled = self.setup.syntax.respelling(&source);
-            let want = spelled.respelled(want);
-            let got = spelled.respelled(run.findings);
-            let missed: Vec<String> = want
-                .missed
-                .iter()
-                .map(|said| format!("expected {said}"))
-                .chain(got.missed.iter().map(|said| format!("produced {said}")))
-                .collect();
-            if !missed.is_empty() {
-                findings_ok = false;
-                findings_text = format!(
-                    "findings not compared: {} address(es) select other than one node of bridge:input, which is what a finding is about ({})",
-                    missed.len(),
-                    sample(&missed, 4, LINE)
-                );
-            } else {
-                let want = canonical_parts(want.findings)?;
-                let got = canonical_parts(got.findings)?;
-                let missing = beyond(&want, &got);
-                let extra = beyond(&got, &want);
-                findings_ok = missing.is_empty() && extra.is_empty();
-                findings_text = if findings_ok {
-                    format!("findings isomorphic ({wanted} annotation(s))")
-                } else {
-                    format!(
-                        "findings differ: {annotations} annotation(s) produced, {wanted} expected; {} finding(s) missing, {} extra (missing: {}; extra: {})",
-                        missing.len(),
-                        extra.len(),
-                        sample(&missing, 1, FINDING),
-                        sample(&extra, 1, FINDING)
-                    )
-                };
-            }
+        let compared = match (rows_iri, findings_iri) {
+            (Some(iri), _) => Some(self.rows_compared(&iri, &bytes, run.findings)),
+            (None, Some(iri)) => Some(self.notes_compared(&iri, &bytes, run.findings, annotations)),
+            (None, None) => None,
+        };
+        // Notes that cannot be read are not what the conversion writes: the same check as a mismatch.
+        match compared {
+            Some(Err(e)) if is_missing(&e) => return Err(e),
+            Some(Err(e)) => (findings_ok, findings_text) = (false, format!("error: {e}")),
+            Some(Ok(compared)) => (findings_ok, findings_text) = compared,
+            None => {}
         }
 
         let graph_text = if graph_ok {
@@ -487,19 +511,25 @@ impl Entry<'_> {
             Outcome::Failed
         };
         let standing = standing_said(&problems);
-        Ok((
+        Ok(Judged {
             outcome,
-            format!("{graph_text}; {findings_text}{standing}{not_met}{detect}"),
+            description: format!("{graph_text}; {findings_text}{standing}{not_met}{detect}"),
             unmet,
-            !findings_ok || !problems.is_empty(),
-        ))
+            notes_failed: !findings_ok || !problems.is_empty(),
+        })
     }
 }
 
-/// An entry's outcome, what it says, each occurrence the accounting says is carried
-/// that its conversions owed and did not meet, and whether its findings are other than
-/// the notes its test names, or a problem stands whatever it compares.
-type Judged = (Outcome, String, Vec<String>, bool);
+/// An entry's outcome and what it says.
+struct Judged {
+    outcome: Outcome,
+    description: String,
+    /// Each occurrence the accounting says is carried that its conversions owed and did not meet.
+    unmet: Vec<String>,
+    /// The findings are other than the notes its test names, those notes cannot be read, or a
+    /// problem stands whatever they compare.
+    notes_failed: bool,
+}
 
 impl EntryResult {
     /// Each check that failed the entry.
@@ -687,10 +717,10 @@ pub(crate) fn run_manifest_noting_fallbacks(
                     node: node.clone(),
                 };
                 match entry.judge(&type_iri) {
-                    Ok((outcome, description, owed, notes)) => {
-                        unmet = owed;
-                        notes_failed = notes;
-                        (outcome, description)
+                    Ok(judged) => {
+                        unmet = judged.unmet;
+                        notes_failed = judged.notes_failed;
+                        (judged.outcome, judged.description)
                     }
                     Err(e) if is_missing(&e) => return Err(e),
                     Err(e) => (Outcome::Failed, format!("error: {e}")),

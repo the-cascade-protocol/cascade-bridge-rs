@@ -702,8 +702,10 @@ mod tests {
             fn fails_an_entry_whose_turtle_notes_cannot_be_read_by_the_findings_check() {
                 let mut case = Case::of("order.xml", "order.ttl");
                 case.result = "bridge:expectedFindings <findings/unreadable.ttl>".to_owned();
-                case.files
-                    .push(("fixtures/findings/unreadable.ttl", "not turtle {".to_owned()));
+                case.files.push((
+                    "fixtures/findings/unreadable.ttl",
+                    "not turtle {".to_owned(),
+                ));
                 let result = case.judged();
                 assert_eq!(failed_by(&result), [NOTES_CHECK], "{}", said(&result));
                 assert!(
