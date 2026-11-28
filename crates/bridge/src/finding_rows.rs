@@ -704,6 +704,64 @@ mod tests {
         mod test {
             use super::*;
 
+            /// Each file of the specification's table of rows files is read to its verdict: refused
+            /// with the line its verdict names, or read as the rows it lists.
+            // tests/finding-rows/ is a copy of fixtures/finding-rows/ in the-cascade-protocol/cascade-bridge-spec, the authority.
+            #[test]
+            fn reads_each_rows_file_of_the_specifications_table_to_its_verdict() {
+                use crate::fixtures::fixture;
+                use serde_json::{json, Value as Json};
+
+                let verdicts: Json =
+                    serde_json::from_slice(&fixture("tests/finding-rows/verdicts.json"))
+                        .expect("the verdicts");
+                let verdicts = verdicts.as_object().expect("an object");
+                let on_disk = crate::fixtures::fixture_names("tests/finding-rows");
+                assert_eq!(on_disk.len(), verdicts.len() + 1, "a file without a verdict");
+                let read_as = |row: &Row| {
+                    let value = match &row.value {
+                        None => Json::Null,
+                        Some(Value::Plain(text)) => json!({ "plain": text }),
+                        Some(Value::Typed(text, datatype)) => json!({ "typed": [text, datatype] }),
+                        Some(Value::Language(text, tag)) => json!({ "language": [text, tag] }),
+                        Some(Value::Iri(iri)) => json!({ "iri": iri }),
+                    };
+                    json!({
+                        "body": row.body,
+                        "record": row.record,
+                        "at": row.at,
+                        "value": value,
+                        "count": row.count,
+                    })
+                };
+                let mut wrong = Vec::new();
+                for (name, verdict) in verdicts {
+                    let bytes = fixture(&format!("tests/finding-rows/{name}"));
+                    let read = String::from_utf8(bytes)
+                        .map_err(|_| "is not UTF-8".to_owned())
+                        .and_then(|text| parse(&text));
+                    if let Some(line) = verdict.get("refused_at_line").and_then(Json::as_u64) {
+                        let lead = format!("line {line}");
+                        match read {
+                            Err(said)
+                                if said.strip_prefix(&lead).is_some_and(|rest| {
+                                    !rest.starts_with(|c: char| c.is_ascii_digit())
+                                }) => {}
+                            other => wrong.push(format!(
+                                "{name}: wanted a refusal at line {line}, got {other:?}"
+                            )),
+                        }
+                    } else {
+                        let wanted = verdict["reads_as"].clone();
+                        match read {
+                            Ok(rows) if Json::Array(rows.iter().map(read_as).collect()) == wanted => {}
+                            other => wrong.push(format!("{name}: wanted {wanted}, got {other:?}")),
+                        }
+                    }
+                }
+                assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+            }
+
             #[test]
             fn reads_back_every_row_it_writes_whatever_the_characters_of_its_cells() {
                 let rows = vec![

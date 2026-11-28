@@ -171,6 +171,7 @@ dependencies = [
  "regress",
  "rudof_rdf",
  "rustc-hash",
+ "serde_json",
  "sha2",
  "shacl",
  "spareval",
