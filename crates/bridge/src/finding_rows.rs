@@ -436,9 +436,11 @@ fn bracketed(cell: &str) -> Option<&str> {
 /// writes it, `"text"^^<datatype>`, `"text"@language` or `<iri>`.
 fn value_of_cell(cell: &str) -> std::result::Result<Value, String> {
     if cell.starts_with('<') {
-        return bracketed(cell)
-            .map(|iri| Value::Iri(iri.to_owned()))
-            .ok_or_else(|| format!("{cell:?} is not an IRI in angle brackets"));
+        let iri =
+            bracketed(cell).ok_or_else(|| format!("{cell:?} is not an IRI in angle brackets"))?;
+        return NamedNode::new(iri)
+            .map(|iri| Value::Iri(iri.into_string()))
+            .map_err(|why| format!("{cell:?} is no absolute IRI: {why}"));
     }
     if !cell.starts_with('"') {
         return Err(format!(
@@ -469,7 +471,13 @@ fn value_of_cell(cell: &str) -> std::result::Result<Value, String> {
                 NamedNode::new(datatype)
                     .map_err(|why| format!("{cell:?} holds the datatype <{datatype}>, which is no absolute IRI: {why}"))
             })
-            .map(|datatype| Value::Typed(text, datatype.into_string())),
+            .map(|datatype| {
+                if datatype.as_ref() == xsd::STRING {
+                    Value::Plain(text)
+                } else {
+                    Value::Typed(text, datatype.into_string())
+                }
+            }),
         after
             if after.strip_prefix('@').is_some_and(|tag| {
                 tag.starts_with(|c: char| c.is_ascii_alphabetic())
@@ -717,7 +725,11 @@ mod tests {
                         .expect("the verdicts");
                 let verdicts = verdicts.as_object().expect("an object");
                 let on_disk = crate::fixtures::fixture_names("tests/finding-rows");
-                assert_eq!(on_disk.len(), verdicts.len() + 1, "a file without a verdict");
+                assert_eq!(
+                    on_disk.len(),
+                    verdicts.len() + 1,
+                    "a file without a verdict"
+                );
                 let read_as = |row: &Row| {
                     let value = match &row.value {
                         None => Json::Null,
@@ -754,12 +766,18 @@ mod tests {
                     } else {
                         let wanted = verdict["reads_as"].clone();
                         match read {
-                            Ok(rows) if Json::Array(rows.iter().map(read_as).collect()) == wanted => {}
+                            Ok(rows)
+                                if Json::Array(rows.iter().map(read_as).collect()) == wanted => {}
                             other => wrong.push(format!("{name}: wanted {wanted}, got {other:?}")),
                         }
                     }
                 }
-                assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+                assert!(
+                    wrong.is_empty(),
+                    "{} wrong:\n{}",
+                    wrong.len(),
+                    wrong.join("\n")
+                );
             }
 
             #[test]
