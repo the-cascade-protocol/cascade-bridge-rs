@@ -89,6 +89,7 @@ terms! {
     BRIDGE_ADAPTER_REPORTS_GAP = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "adapterReportsGap";
     BRIDGE_NO_HOME = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "noHome";
     BRIDGE_CONVERSION_WRITES_WHAT_THE_ACCOUNTING_CARRIES = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "conversionWritesWhatTheAccountingCarries";
+    BRIDGE_FINDINGS_ARE_WHAT_THE_TEST_NAMES = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "findingsAreWhatTheTestNames";
     BRIDGE_FAILED_CHECK = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "failedCheck";
     BRIDGE_CARRIED = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "carried";
     BRIDGE_CARRIED_IN_PART = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "carriedInPart";

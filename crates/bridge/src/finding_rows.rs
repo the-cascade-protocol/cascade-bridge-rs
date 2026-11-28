@@ -405,7 +405,9 @@ fn unescaped(cell: &str) -> std::result::Result<String, String> {
                         let hex: String = chars.by_ref().take(length).collect();
                         let decoded = u32::from_str_radix(&hex, 16)
                             .ok()
-                            .filter(|_| hex.len() == length)
+                            .filter(|_| {
+                                hex.len() == length && hex.chars().all(|d| d.is_ascii_hexdigit())
+                            })
                             .and_then(char::from_u32)
                             .ok_or_else(|| {
                                 format!("{cell:?} holds \\{escaped}{hex}, no character")
@@ -434,9 +436,11 @@ fn bracketed(cell: &str) -> Option<&str> {
 /// writes it, `"text"^^<datatype>`, `"text"@language` or `<iri>`.
 fn value_of_cell(cell: &str) -> std::result::Result<Value, String> {
     if cell.starts_with('<') {
-        return bracketed(cell)
-            .map(|iri| Value::Iri(iri.to_owned()))
-            .ok_or_else(|| format!("{cell:?} is not an IRI in angle brackets"));
+        let iri =
+            bracketed(cell).ok_or_else(|| format!("{cell:?} is not an IRI in angle brackets"))?;
+        return NamedNode::new(iri)
+            .map(|iri| Value::Iri(iri.into_string()))
+            .map_err(|why| format!("{cell:?} is no absolute IRI: {why}"));
     }
     if !cell.starts_with('"') {
         return Err(format!(
@@ -462,15 +466,28 @@ fn value_of_cell(cell: &str) -> std::result::Result<Value, String> {
     match &cell[closing + 1..] {
         "" => Ok(Value::Plain(text)),
         after if after.starts_with("^^") => bracketed(&after[2..])
-            .map(|datatype| Value::Typed(text, datatype.to_owned()))
-            .ok_or_else(|| format!("{cell:?} holds {after:?} after its string, where a datatype is ^^<iri>")),
+            .ok_or_else(|| format!("{cell:?} holds {after:?} after its string, where a datatype is ^^<iri>"))
+            .and_then(|datatype| {
+                NamedNode::new(datatype)
+                    .map_err(|why| format!("{cell:?} holds the datatype <{datatype}>, which is no absolute IRI: {why}"))
+            })
+            .map(|datatype| {
+                if datatype.as_ref() == xsd::STRING {
+                    Value::Plain(text)
+                } else {
+                    Value::Typed(text, datatype.into_string())
+                }
+            }),
         after
             if after.strip_prefix('@').is_some_and(|tag| {
                 tag.starts_with(|c: char| c.is_ascii_alphabetic())
                     && tag.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
             }) =>
         {
-            Ok(Value::Language(text, after[1..].to_ascii_lowercase()))
+            let tag = after[1..].to_ascii_lowercase();
+            Literal::new_language_tagged_literal(&text, &tag)
+                .map_err(|why| format!("{cell:?} holds the language tag {tag:?}, which is not well formed: {why}"))?;
+            Ok(Value::Language(text, tag))
         }
         after => Err(format!(
             "{cell:?} holds a quote that is not written \\\", or {after:?} after its closing quote, where only ^^<datatype> or @language may follow"
@@ -695,6 +712,75 @@ mod tests {
         mod test {
             use super::*;
 
+            /// Each file of the specification's table of rows files is read to its verdict: refused
+            /// with the line its verdict names, or read as the rows it lists.
+            // tests/finding-rows/ is a copy of fixtures/finding-rows/ in the-cascade-protocol/cascade-bridge-spec, the authority;
+            // `holds_the_librarys_copy_of_the_table_byte_for_byte_to_the_specifications_folder` (bridge-cli's specification_vector.rs) fails when they differ.
+            #[test]
+            fn reads_each_rows_file_of_the_specifications_table_to_its_verdict() {
+                use crate::fixtures::fixture;
+                use serde_json::{json, Value as Json};
+
+                let verdicts: Json =
+                    serde_json::from_slice(&fixture("tests/finding-rows/verdicts.json"))
+                        .expect("the verdicts");
+                let verdicts = verdicts.as_object().expect("an object");
+                let on_disk = crate::fixtures::fixture_names("tests/finding-rows");
+                assert_eq!(
+                    on_disk.len(),
+                    verdicts.len() + 1,
+                    "a file without a verdict"
+                );
+                let read_as = |row: &Row| {
+                    let value = match &row.value {
+                        None => Json::Null,
+                        Some(Value::Plain(text)) => json!({ "plain": text }),
+                        Some(Value::Typed(text, datatype)) => json!({ "typed": [text, datatype] }),
+                        Some(Value::Language(text, tag)) => json!({ "language": [text, tag] }),
+                        Some(Value::Iri(iri)) => json!({ "iri": iri }),
+                    };
+                    json!({
+                        "body": row.body,
+                        "record": row.record,
+                        "at": row.at,
+                        "value": value,
+                        "count": row.count,
+                    })
+                };
+                let mut wrong = Vec::new();
+                for (name, verdict) in verdicts {
+                    let bytes = fixture(&format!("tests/finding-rows/{name}"));
+                    let read = String::from_utf8(bytes)
+                        .map_err(|_| "is not UTF-8".to_owned())
+                        .and_then(|text| parse(&text));
+                    if let Some(line) = verdict.get("refused_at_line").and_then(Json::as_u64) {
+                        let lead = format!("line {line}");
+                        match read {
+                            Err(said)
+                                if said.strip_prefix(&lead).is_some_and(|rest| {
+                                    !rest.starts_with(|c: char| c.is_ascii_digit())
+                                }) => {}
+                            other => wrong.push(format!(
+                                "{name}: wanted a refusal at line {line}, got {other:?}"
+                            )),
+                        }
+                    } else {
+                        let wanted = verdict["reads_as"].clone();
+                        match read {
+                            Ok(rows)
+                                if Json::Array(rows.iter().map(read_as).collect()) == wanted => {}
+                            other => wrong.push(format!("{name}: wanted {wanted}, got {other:?}")),
+                        }
+                    }
+                }
+                assert!(
+                    wrong.is_empty(),
+                    "{} wrong:\n{}",
+                    wrong.len(),
+                    wrong.join("\n")
+                );
+            }
+
             #[test]
             fn reads_back_every_row_it_writes_whatever_the_characters_of_its_cells() {
                 let rows = vec![
@@ -828,6 +914,58 @@ mod tests {
                     let refused = parse(written).expect_err(written);
                     assert!(refused.contains(said), "{written:?}: {refused}");
                 }
+            }
+
+            #[test]
+            fn refuses_when_the_file_is_read_what_cannot_be_a_term_naming_its_line() {
+                let header = "?body\t?record\t?at\t?value\n";
+                for (written, said) in [
+                    (
+                        format!("{header}<urn:example:gap>\t\"\\u+041\"\t\t\n"),
+                        "line 2: ",
+                    ),
+                    (
+                        format!("{header}<urn:example:gap>\t\"/a\"\t\t\"\\U+0000041\"\n"),
+                        "line 2: ",
+                    ),
+                    (
+                        format!("{header}<urn:example:gap>\t\"/a\"\t\t\"b\"@abcdefghi\n"),
+                        "line 2: ",
+                    ),
+                    (
+                        format!("{header}<urn:example:gap>\t\"/a\"\t\t\"b\"@en-a\n"),
+                        "line 2: ",
+                    ),
+                    (
+                        format!("{header}<urn:example:gap>\t\"/a\"\t\t\"1\"^^<int>\n"),
+                        "line 2: ",
+                    ),
+                    (
+                        "?body\t?record\t?at\t?value\t?count\n<urn:example:gap>\t\"/a\"\t\t\t18446744073709551616\n"
+                            .to_owned(),
+                        "line 2: \"18446744073709551616\" is no count",
+                    ),
+                ] {
+                    let refused = parse(&written).expect_err(&written);
+                    assert!(refused.contains(said), "{written:?}: {refused}");
+                }
+            }
+
+            #[test]
+            fn reads_a_unicode_escape_of_hex_digits_a_well_formed_tag_and_an_absolute_datatype() {
+                let rows = parse(
+                    "?body\t?record\t?at\t?value\n<urn:example:gap>\t\"\\u0041\"\t\t\"b\"@en-GB\n<urn:example:gap>\t\"/a\"\t\t\"1\"^^<urn:x:int>\n",
+                )
+                .expect("two rows");
+                assert_eq!(rows[0].record, "A");
+                assert_eq!(
+                    rows[0].value,
+                    Some(Value::Language("b".to_owned(), "en-gb".to_owned()))
+                );
+                assert_eq!(
+                    rows[1].value,
+                    Some(Value::Typed("1".to_owned(), "urn:x:int".to_owned()))
+                );
             }
 
             #[test]
