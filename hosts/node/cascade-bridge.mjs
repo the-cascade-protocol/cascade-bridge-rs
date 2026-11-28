@@ -14,10 +14,11 @@ import { Adapter, describe, Survey, test } from "../../package/dist/node.js";
 import { at, complete, fileIri, Folder, iriOf, KINDS, METADATA, reason, Refusal } from "./host.mjs";
 
 const USAGE = `usage: cascade-bridge test <adapter-dir> [--vocabularies <directory>] [--earl <out.ttl>] [--datasets] [--owed]
-       cascade-bridge convert <adapter-dir> <document> [--envelope <iri>] [--facts <file>] [--vocabularies <directory>] [--out <file>] [--findings <file>] [--format turtle|ntriples] [--owed]
+       cascade-bridge convert <adapter-dir> <document> [--envelope <iri>] [--facts <file>] [--vocabularies <directory>] [--out <file>] [--findings <file>] [--finding-rows <file>] [--format turtle|ntriples] [--owed]
        cascade-bridge survey <adapter-dir> <folder> [--envelope <iri>] [--tsv <file>] [--kind <kind>] [--under <path>]
        cascade-bridge library <calls file> <results directory>
 
+--finding-rows writes the findings --findings writes as the rows a conversion test names as its expected findings: one sorted line each, the count column only where a finding carries a count.
 --owed lists each occurrence of a path the accounting says is carried, or whose gap the adapter reports, that a conversion owes and neither writes nor reports, one per line: after test's entries, every one an entry failed for; in place of convert's graph, the document's.
 survey converts nothing: it lifts each file directly in <folder> and reads each path of its records against the adapter's accounting, then prints the paths no entry covers, the paths whose entry says no Cascade term carries them, and the paths whose entry says they are left out on purpose, ranked by the documents that hold each, and lists each file it could not read. A path is a place: one written in a bare record and in an envelope's content member is one row, saying the forms it was written in. --tsv writes every place it saw to <file>, the forms as its last column; --kind keeps one record kind; --under keeps a place and the places below it; --envelope reads every document in that envelope. It exits 0 once the adapter was read, and 2 where it was not, an empty folder included.`;
 
@@ -70,6 +71,7 @@ function parse(argv) {
       else if (flag === "--vocabularies") parsed.vocabularies = next();
       else if (flag === "--out") parsed.out = next();
       else if (flag === "--findings") parsed.findings = next();
+      else if (flag === "--finding-rows") parsed.findingRows = next();
       else if (flag === "--owed") parsed.owed = true;
       else if (flag === "--format") {
         parsed.format = next();
@@ -335,16 +337,18 @@ function runConvert(parsed) {
       process.stdout.write(`Owed     ${iri}  ${unmet.length} unmet\n${lines}`);
       return 0;
     }
+    const asksForFindings = parsed.findings !== undefined || parsed.findingRows !== undefined;
     const conversion = adapter.convert(
       { iri, bytes, envelope, facts },
       {
         format: parsed.format,
-        findings: parsed.findings !== undefined,
-        census: parsed.findings !== undefined,
+        findings: asksForFindings,
+        census: asksForFindings,
+        findingRows: parsed.findingRows !== undefined,
         findingsRelativeTo: parsed.findings === undefined ? undefined : iriOfWritten(parsed.findings),
       },
     );
-    if (parsed.findings !== undefined && conversion.unvalidated !== undefined) {
+    if (asksForFindings && conversion.unvalidated !== undefined) {
       throw new Refusal(conversion.unvalidated);
     }
     if (conversion.unvalidated !== undefined) {
@@ -365,6 +369,13 @@ function runConvert(parsed) {
       at(parsed.findings, () => closeSync(openSync(parsed.findings, "a")));
       at(parsed.findings, () => writeFileSync(parsed.findings, conversion.findings ?? new Uint8Array()));
       process.stderr.write(`Findings ${parsed.findings}\n`);
+    }
+    if (parsed.findingRows !== undefined) {
+      at(parsed.findingRows, () => closeSync(openSync(parsed.findingRows, "a")));
+      at(parsed.findingRows, () =>
+        writeFileSync(parsed.findingRows, conversion.findingRows ?? new Uint8Array()),
+      );
+      process.stderr.write(`Rows     ${parsed.findingRows}\n`);
     }
     if (parsed.out !== undefined) {
       at(parsed.out, () => writeFileSync(parsed.out, conversion.graph));
