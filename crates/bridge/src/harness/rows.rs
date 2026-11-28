@@ -19,7 +19,11 @@ struct Case {
     on_the_test: String,
     result: String,
     files: Vec<(&'static str, String)>,
+    note_query: Vec<(&'static str, String)>,
 }
+
+/// What the note query ends with, where a rewrite adds to the finding it constructs.
+const NOTE_FINDING_ENDS: &str = "sh:resultSeverity sh:Info .\n}";
 
 impl Case {
     fn of(input: &'static str, graph: &'static str) -> Self {
@@ -30,7 +34,27 @@ impl Case {
             on_the_test: String::new(),
             result: String::new(),
             files: Vec::new(),
+            note_query: Vec::new(),
         }
+    }
+
+    /// The finding the note query constructs also says `more`, as `sh:value` or another
+    /// predicate would be said in its template.
+    fn the_note_finding_also(mut self, more: &str) -> Self {
+        self.note_query.push((
+            NOTE_FINDING_ENDS,
+            format!("sh:resultSeverity sh:Info ;\n    {more} .\n}}"),
+        ));
+        self
+    }
+
+    /// The note query constructs its finding at `severity`.
+    fn the_note_finding_at(mut self, severity: &str) -> Self {
+        self.note_query.push((
+            NOTE_FINDING_ENDS,
+            format!("sh:resultSeverity sh:{severity} .\n}}"),
+        ));
+        self
     }
 
     fn with_the_facts(mut self) -> Self {
@@ -97,6 +121,9 @@ impl Case {
                 format!("{entry}\n<#dataset> a bridge:DatasetCompletionTest"),
                 1,
             );
+        for (from, to) in self.note_query {
+            resolver = resolver.replacing_exactly("mapping/item-note-findings.rq", from, to, 1);
+        }
         for (file, text) in self.files {
             resolver = resolver.with(file, text);
         }
@@ -355,6 +382,83 @@ mod tests {
                 rows[0] = row(&format!("{CATALOG}itemHasNoTitle"), "//item[1]", "", "");
                 let result = two().rows(&borrowed(&rows)).judged();
                 assert_eq!(result.outcome, Outcome::Failed, "{}", said(&result));
+            }
+
+            const NPI: &str = "\"1234567893\"^^<http://hl7.org/fhir/sid/us-npi>";
+            const INTEGER: &str = "\"6\"^^<http://www.w3.org/2001/XMLSchema#integer>";
+            const FRENCH: &str = "\"bonjour\"@fr";
+            const AN_IRI: &str = "<urn:example:somewhere>";
+
+            /// The rows of two, where the query's finding says `value` as its sh:value and the
+            /// row for it holds the cell `cell`.
+            fn two_saying(value: &str, cell: &str) -> EntryResult {
+                let mut rows = the_rows_of_two();
+                rows[1] = format!("{}\t{cell}", rows[1].trim_end_matches('\t'));
+                two()
+                    .the_note_finding_also(&format!("sh:value {value}"))
+                    .rows(&borrowed(&rows))
+                    .judged()
+            }
+
+            #[test]
+            fn passes_a_value_written_as_the_term_the_finding_holds() {
+                for (value, cell) in [
+                    ("\"1234567893\"^^<http://hl7.org/fhir/sid/us-npi>", NPI),
+                    ("6", INTEGER),
+                    ("\"bonjour\"@fr", FRENCH),
+                    ("<urn:example:somewhere>", AN_IRI),
+                    ("\"plain\"", "\"plain\""),
+                ] {
+                    let result = two_saying(value, cell);
+                    assert_eq!(result.outcome, Outcome::Passed, "{cell}: {}", said(&result));
+                }
+            }
+
+            #[test]
+            fn fails_a_value_whose_type_is_not_the_one_the_finding_holds_naming_the_row() {
+                for (value, cell) in [
+                    (
+                        "\"1234567893\"^^<http://hl7.org/fhir/sid/us-npi>",
+                        "\"1234567893\"",
+                    ),
+                    (
+                        "\"1234567893\"^^<http://hl7.org/fhir/sid/us-npi>",
+                        "\"1234567893\"^^<urn:oid:2.16.840.1.113883.4.6>",
+                    ),
+                    (
+                        "\"1234567893\"^^<http://hl7.org/fhir/sid/us-npi>",
+                        "<1234567893>",
+                    ),
+                    ("6", "\"6\""),
+                    ("\"6\"", INTEGER),
+                    ("\"bonjour\"@fr", "\"bonjour\""),
+                    ("\"bonjour\"@fr", "\"bonjour\"@en"),
+                    ("<urn:example:somewhere>", "\"urn:example:somewhere\""),
+                ] {
+                    let result = two_saying(value, cell);
+                    assert_eq!(
+                        result.outcome,
+                        Outcome::Failed,
+                        "{value} against {cell}: {}",
+                        said(&result)
+                    );
+                    assert!(
+                        said(&result).contains(&format!("missing row <{CATALOG}noteHasNoTerm> at record \"/catalog/item[1]\", within \"note[1]\", value ")),
+                        "{value} against {cell}: {}",
+                        said(&result)
+                    );
+                }
+            }
+
+            #[test]
+            fn reads_a_count_cell_of_one_as_no_count() {
+                let rows: Vec<String> = the_rows_of_two()
+                    .into_iter()
+                    .zip(["\t", "\t1", "\t"])
+                    .map(|(row, count)| format!("{row}{count}"))
+                    .collect();
+                let result = two().counted_rows(&borrowed(&rows)).judged();
+                assert_eq!(result.outcome, Outcome::Passed, "{}", said(&result));
             }
 
             #[test]
