@@ -58,6 +58,7 @@ pub(crate) struct EntryResult {
     pub(crate) outcome: Outcome,
     pub(crate) description: String,
     pub(crate) unmet: Vec<String>,
+    pub(crate) notes_failed: bool,
     pub(crate) elapsed: Duration,
 }
 
@@ -342,6 +343,7 @@ impl Entry<'_> {
                 not_met(&unmet)
             ),
             unmet.iter().map(ToString::to_string).collect(),
+            false,
         ))
     }
 
@@ -376,6 +378,7 @@ impl Entry<'_> {
                     run.annotations()
                 ),
                 unmet,
+                false,
             ));
         }
 
@@ -488,18 +491,24 @@ impl Entry<'_> {
             outcome,
             format!("{graph_text}; {findings_text}{standing}{not_met}{detect}"),
             unmet,
+            false,
         ))
     }
 }
 
-/// An entry's outcome, what it says, and each occurrence the accounting says is carried
-/// that its conversions owed and did not meet.
-type Judged = (Outcome, String, Vec<String>);
+/// An entry's outcome, what it says, each occurrence the accounting says is carried
+/// that its conversions owed and did not meet, and whether its findings are other than
+/// the notes its test names, or a problem stands whatever it compares.
+type Judged = (Outcome, String, Vec<String>, bool);
 
 impl EntryResult {
-    /// The check that failed the entry, where one did.
-    pub(crate) fn failed_check(&self) -> Option<&'static str> {
-        (!self.unmet.is_empty()).then_some(BRIDGE_CONVERSION_WRITES_WHAT_THE_ACCOUNTING_CARRIES)
+    /// Each check that failed the entry.
+    pub(crate) fn failed_checks(&self) -> Vec<&'static str> {
+        let mut checks = Vec::new();
+        if !self.unmet.is_empty() {
+            checks.push(BRIDGE_CONVERSION_WRITES_WHAT_THE_ACCOUNTING_CARRIES);
+        }
+        checks
     }
 }
 
@@ -619,6 +628,7 @@ pub(crate) fn run_manifest_noting_fallbacks(
         };
 
         let mut unmet = Vec::new();
+        let mut notes_failed = false;
         let (outcome, description) = match (&setup, &node, unnamed) {
             (None, _, _) => (
                 Outcome::Inapplicable,
@@ -674,8 +684,9 @@ pub(crate) fn run_manifest_noting_fallbacks(
                     node: node.clone(),
                 };
                 match entry.judge(&type_iri) {
-                    Ok((outcome, description, owed)) => {
+                    Ok((outcome, description, owed, notes)) => {
                         unmet = owed;
+                        notes_failed = notes;
                         (outcome, description)
                     }
                     Err(e) if is_missing(&e) => return Err(e),
@@ -690,6 +701,7 @@ pub(crate) fn run_manifest_noting_fallbacks(
             outcome,
             description,
             unmet,
+            notes_failed,
             elapsed: start.elapsed(),
         });
     }

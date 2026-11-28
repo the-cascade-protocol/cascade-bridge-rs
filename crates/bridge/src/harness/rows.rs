@@ -650,5 +650,79 @@ mod tests {
                 assert_eq!(result.outcome, Outcome::Passed, "{}", said(&result));
             }
         }
+
+        /// given a conversion whose findings are other than the notes its test names
+        mod given_a_conversion_whose_findings_are_other_than_the_notes_its_test_names {
+            use super::*;
+
+            const NOTES_CHECK: &str =
+                "https://ns.cascadeprotocol.org/bridge/v1-draft#findingsAreWhatTheTestNames";
+            const ACCOUNTING_CHECK: &str =
+                "https://ns.cascadeprotocol.org/bridge/v1-draft#conversionWritesWhatTheAccountingCarries";
+
+            fn failed_by(result: &EntryResult) -> Vec<&'static str> {
+                assert_eq!(result.outcome, Outcome::Failed, "{}", said(result));
+                result.failed_checks()
+            }
+
+            #[test]
+            fn fails_an_entry_whose_rows_differ_from_its_findings_by_the_findings_check() {
+                let rows = the_rows_of_two();
+                let result = two().rows(&borrowed(&rows[1..])).judged();
+                assert_eq!(failed_by(&result), [NOTES_CHECK], "{}", said(&result));
+            }
+
+            #[test]
+            fn fails_an_entry_whose_turtle_notes_differ_from_its_findings_by_the_findings_check() {
+                let mut case = Case::of("order.xml", "order.ttl");
+                case.result =
+                    "bridge:expectedFindings <findings/order-missing-a-note-finding.ttl>".to_owned();
+                let result = case.judged();
+                assert_eq!(failed_by(&result), [NOTES_CHECK], "{}", said(&result));
+            }
+
+            #[test]
+            fn fails_an_entry_with_a_standing_problem_by_the_findings_check() {
+                let result = Case::of("invalid.xml", "invalid.ttl").judged();
+                assert_eq!(failed_by(&result), [NOTES_CHECK], "{}", said(&result));
+            }
+
+            #[test]
+            fn names_no_check_for_a_graph_that_differs_where_the_notes_are_the_findings() {
+                let rows = the_rows_of_two();
+                let result = Case::of("two.xml", "two-wrong.ttl")
+                    .with_the_facts()
+                    .rows(&borrowed(&rows))
+                    .judged();
+                assert!(
+                    said(&result).contains("findings match the rows"),
+                    "{}",
+                    said(&result)
+                );
+                assert!(failed_by(&result).is_empty(), "{}", said(&result));
+            }
+
+            #[test]
+            fn names_no_check_for_a_passed_entry() {
+                let rows = the_rows_of_two();
+                let result = two().rows(&borrowed(&rows)).judged();
+                assert_eq!(result.outcome, Outcome::Passed, "{}", said(&result));
+                assert!(result.failed_checks().is_empty());
+            }
+
+            #[test]
+            fn names_both_checks_where_an_entry_fails_both() {
+                let result = EntryResult {
+                    entry: oxigraph::model::NamedNode::new_unchecked("urn:example:entry").into(),
+                    name: "both".to_owned(),
+                    outcome: Outcome::Failed,
+                    description: String::new(),
+                    unmet: vec!["/item/title".to_owned()],
+                    notes_failed: true,
+                    elapsed: std::time::Duration::ZERO,
+                };
+                assert_eq!(result.failed_checks(), [ACCOUNTING_CHECK, NOTES_CHECK]);
+            }
+        }
     }
 }
