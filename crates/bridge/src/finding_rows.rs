@@ -405,7 +405,9 @@ fn unescaped(cell: &str) -> std::result::Result<String, String> {
                         let hex: String = chars.by_ref().take(length).collect();
                         let decoded = u32::from_str_radix(&hex, 16)
                             .ok()
-                            .filter(|_| hex.len() == length)
+                            .filter(|_| {
+                                hex.len() == length && hex.chars().all(|d| d.is_ascii_hexdigit())
+                            })
                             .and_then(char::from_u32)
                             .ok_or_else(|| {
                                 format!("{cell:?} holds \\{escaped}{hex}, no character")
@@ -462,15 +464,22 @@ fn value_of_cell(cell: &str) -> std::result::Result<Value, String> {
     match &cell[closing + 1..] {
         "" => Ok(Value::Plain(text)),
         after if after.starts_with("^^") => bracketed(&after[2..])
-            .map(|datatype| Value::Typed(text, datatype.to_owned()))
-            .ok_or_else(|| format!("{cell:?} holds {after:?} after its string, where a datatype is ^^<iri>")),
+            .ok_or_else(|| format!("{cell:?} holds {after:?} after its string, where a datatype is ^^<iri>"))
+            .and_then(|datatype| {
+                NamedNode::new(datatype)
+                    .map_err(|why| format!("{cell:?} holds the datatype <{datatype}>, which is no absolute IRI: {why}"))
+            })
+            .map(|datatype| Value::Typed(text, datatype.into_string())),
         after
             if after.strip_prefix('@').is_some_and(|tag| {
                 tag.starts_with(|c: char| c.is_ascii_alphabetic())
                     && tag.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
             }) =>
         {
-            Ok(Value::Language(text, after[1..].to_ascii_lowercase()))
+            let tag = after[1..].to_ascii_lowercase();
+            Literal::new_language_tagged_literal(&text, &tag)
+                .map_err(|why| format!("{cell:?} holds the language tag {tag:?}, which is not well formed: {why}"))?;
+            Ok(Value::Language(text, tag))
         }
         after => Err(format!(
             "{cell:?} holds a quote that is not written \\\", or {after:?} after its closing quote, where only ^^<datatype> or @language may follow"
