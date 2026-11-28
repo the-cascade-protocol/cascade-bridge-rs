@@ -688,6 +688,32 @@ mod tests {
             }
 
             #[test]
+            fn fails_an_entry_whose_rows_file_the_reader_refuses_by_the_findings_check_naming_the_line(
+            ) {
+                let bad = format!(
+                    "?body\t?record\t?at\t?value\n<{CATALOG}itemHasNoTitle>\t/catalog/item[2]\t\t\n"
+                );
+                let result = two().file(&bad).judged();
+                assert_eq!(failed_by(&result), [NOTES_CHECK], "{}", said(&result));
+                assert!(said(&result).contains("line 2"), "{}", said(&result));
+            }
+
+            #[test]
+            fn fails_an_entry_whose_turtle_notes_cannot_be_read_by_the_findings_check() {
+                let mut case = Case::of("order.xml", "order.ttl");
+                case.result = "bridge:expectedFindings <findings/unreadable.ttl>".to_owned();
+                case.files
+                    .push(("fixtures/findings/unreadable.ttl", "not turtle {".to_owned()));
+                let result = case.judged();
+                assert_eq!(failed_by(&result), [NOTES_CHECK], "{}", said(&result));
+                assert!(
+                    said(&result).contains("unreadable.ttl"),
+                    "{}",
+                    said(&result)
+                );
+            }
+
+            #[test]
             fn names_no_check_for_a_graph_that_differs_where_the_notes_are_the_findings() {
                 let rows = the_rows_of_two();
                 let result = Case::of("two.xml", "two-wrong.ttl")
