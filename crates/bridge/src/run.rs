@@ -45,7 +45,7 @@ pub(crate) struct Prepared {
     vocabulary: Option<Vocabulary>,
     accounting: Option<Accounting>,
     /// By gap concept IRI, for a findings query's annotation that declares no severity.
-    gap_severities: HashMap<String, String>,
+    pub(crate) gap_severities: HashMap<String, String>,
     identifier: Option<String>,
     version: Option<String>,
     pub(crate) skipped: Vec<Skip>,

@@ -66,6 +66,8 @@ export interface ConvertOptions {
   /** Asks for the census: a finding for each path of a record no accounting entry carries. Not asked for by default. */
   census?: boolean;
   findingsRelativeTo?: string;
+  /** Writes the findings `findings` and `census` asked for as the rows a conversion test names as its expected findings, into `Conversion.findingRows`. A finding a row cannot hold throws. */
+  findingRows?: boolean;
   /** Times each query, and counts its executions and rows, into `Conversion.queries`. */
   profile?: boolean;
   /** The engine that answers a query: the plan it compiles to, with the general evaluator behind it (the default), the general evaluator alone, or both, failing where they differ. */
@@ -103,6 +105,8 @@ export interface Conversion {
   graph: Uint8Array;
   /** The findings `ConvertOptions.findings` and `ConvertOptions.census` asked for; absent where neither was, or where `unvalidated` is set. */
   findings?: Uint8Array;
+  /** The rows of those findings, as UTF-8 text, where `ConvertOptions.findingRows` asked for them and the findings were asked for. */
+  findingRows?: Uint8Array;
   records: number;
   triples: number;
   findingCount: number;
@@ -600,12 +604,13 @@ impl Adapter {
     ) -> Result<ConversionValue, JsValue> {
         guarded()?;
         let read = DocumentRead::of(document)?;
-        let (format, relative_to, profiled, convert_options) =
+        let (format, relative_to, profiled, rows, convert_options) =
             match options.filter(|options| !absent(options)) {
                 Some(options) => (
                     self::format(Some(&get(&options, "format")?))?,
                     optional_text(&options, "findingsRelativeTo", "options")?,
                     get(&options, "profile")?.is_truthy(),
+                    switch(&options, "findingRows")?,
                     ConvertOptions {
                         executor: self::executor(&options)?,
                         budgets: self::budgets(&options)?,
@@ -613,7 +618,13 @@ impl Adapter {
                         census: switch(&options, "census")?,
                     },
                 ),
-                None => (Format::Turtle, None, false, ConvertOptions::default()),
+                None => (
+                    Format::Turtle,
+                    None,
+                    false,
+                    false,
+                    ConvertOptions::default(),
+                ),
             };
         let (conversion, queries) = if profiled {
             let (conversion, queries) = self
@@ -643,6 +654,11 @@ impl Adapter {
             .map_err(thrown)?
         {
             set(&value, "findings", &array(&findings));
+        }
+        if rows {
+            if let Some(rows) = conversion.finding_rows().map_err(thrown)? {
+                set(&value, "findingRows", &array(&rows));
+            }
         }
         set(&value, "records", &(conversion.records as f64).into());
         set(&value, "triples", &(conversion.triples as f64).into());

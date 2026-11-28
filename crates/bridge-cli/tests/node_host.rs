@@ -319,6 +319,54 @@ mod running_the_commands_on_node {
             );
         }
 
+        /// writes the finding rows the native command writes, byte for byte
+        #[test]
+        fn writes_the_finding_rows_the_native_command_writes_byte_for_byte() {
+            let scratch = scratch();
+            let vocabularies = vocabularies().to_string_lossy().into_owned();
+            for document in ["two.xml", "order.xml"] {
+                let document_path = tiny().join("fixtures/in").join(document);
+                let mut written = Vec::new();
+                for host in ["native", "node"] {
+                    let rows = scratch.path().join(format!("{host}-{document}.tsv"));
+                    let (adapter, document, rows) = (
+                        tiny().to_string_lossy().into_owned(),
+                        document_path.to_string_lossy().into_owned(),
+                        rows.to_string_lossy().into_owned(),
+                    );
+                    let arguments = [
+                        "convert",
+                        adapter.as_str(),
+                        document.as_str(),
+                        "--vocabularies",
+                        vocabularies.as_str(),
+                        "--finding-rows",
+                        rows.as_str(),
+                    ];
+                    let run = if host == "native" {
+                        native(&arguments)
+                    } else {
+                        node(&arguments)
+                    };
+                    assert_eq!(
+                        run.status.code(),
+                        Some(0),
+                        "{host}: {}",
+                        String::from_utf8_lossy(&run.stderr)
+                    );
+                    written.push(std::fs::read(&rows).expect("the written rows"));
+                }
+                assert!(
+                    String::from_utf8_lossy(&written[0]).lines().count() > 1,
+                    "the native command wrote rows for {document}"
+                );
+                assert_eq!(
+                    written[1], written[0],
+                    "the rows --finding-rows names for {document}"
+                );
+            }
+        }
+
         /// writes the findings the native command draws from the vocabulary's shapes
         #[test]
         fn writes_the_findings_the_native_command_draws_from_the_vocabularys_shapes() {
