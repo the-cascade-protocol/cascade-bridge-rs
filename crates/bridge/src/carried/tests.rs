@@ -200,6 +200,43 @@ fn rows(expected: &[(&str, usize, &str)]) -> Vec<(String, usize, String)> {
         .collect()
 }
 
+/// `rows` for an XML document, each address written as its steps with an index only where it is not
+/// 1: `/section/entry[2]/@typeCode` stands for the address the count gives, each step spelled out
+/// in `urn:hl7-org:v3` (an attribute `@xsi:type` in the `xsi` namespace).
+fn xml_rows(expected: &[(&str, usize, &str)]) -> Vec<(String, usize, String)> {
+    const XSI: &str = "http://www.w3.org/2001/XMLSchema-instance";
+    let selecting = |local: &str, namespace: &str| {
+        format!("*[local-name()='{local}' and namespace-uri()='{namespace}']")
+    };
+    let written = |depth: usize, step: &str| match step.strip_prefix('@') {
+        Some("xsi:type") => format!("/@{}", selecting("type", XSI)),
+        Some(attribute) => format!("/@{attribute}"),
+        None => {
+            let (local, index) = match step.split_once('[') {
+                Some((local, index)) => (local, index.trim_end_matches(']')),
+                None => (step, "1"),
+            };
+            let named = selecting(local, "urn:hl7-org:v3");
+            match depth {
+                0 => format!("/{named}"),
+                _ => format!("/{named}[{index}]"),
+            }
+        }
+    };
+    expected
+        .iter()
+        .map(|(place, count, first)| {
+            let address = first
+                .trim_start_matches('/')
+                .split('/')
+                .enumerate()
+                .map(|(depth, step)| written(depth, step))
+                .collect();
+            ((*place).to_owned(), *count, address)
+        })
+        .collect()
+}
+
 const BUNDLE: &str = r#"{
   "resourceType": "Bundle",
   "entry": [
@@ -582,7 +619,7 @@ Patient/gender
             let list = "POCD_MT000040.Section/entry/observation/value\nPQ/@value\n";
             assert_eq!(
                 counted_xml(list, &document),
-                rows(&[
+                xml_rows(&[
                     (
                         "POCD_MT000040.Section/entry/observation/@classCode",
                         1,
@@ -681,7 +718,7 @@ PQ/@value
 ",
                     &document
                 ),
-                rows(&[
+                xml_rows(&[
                     ("CD/@codeSystem", 1, "/section/code/@codeSystem"),
                     (
                         "POCD_MT000040.Section/entry/observation/@classCode",
@@ -705,7 +742,7 @@ PQ/@value
                     "POCD_MT000040.Section/code\nPOCD_MT000040.Section/title\nCD/@code\n",
                     &section(r#"<code code="1" codeSystem="2"/><title>Allergies</title>"#)
                 ),
-                rows(&[("CD/@codeSystem", 1, "/section/code/@codeSystem")])
+                xml_rows(&[("CD/@codeSystem", 1, "/section/code/@codeSystem")])
             );
         }
 
@@ -744,8 +781,10 @@ PQ/@value
                 .collect();
             assert_eq!(
                 other,
-                ["/*[local-name()='section' and namespace-uri()='urn:hl7-org:v3']\
-                  /*[local-name()='thing' and namespace-uri()='urn:example:other'][1]"]
+                [
+                    "/*[local-name()='section' and namespace-uri()='urn:hl7-org:v3']\
+                  /*[local-name()='thing' and namespace-uri()='urn:example:other'][1]"
+                ]
             );
         }
 
@@ -758,11 +797,11 @@ PQ/@value
             let lines = "Second/code/@code\n*/templateId/@extension\n";
             assert_eq!(
                 counted_xml(&format!("First = 1.1\nSecond = 1.2\n{lines}"), &document),
-                rows(&[("First/title", 1, "/section/title")])
+                xml_rows(&[("First/title", 1, "/section/title")])
             );
             assert_eq!(
                 counted_xml(&format!("Second = 1.2\n{lines}"), &document),
-                rows(&[("Second/title", 1, "/section/title")])
+                xml_rows(&[("Second/title", 1, "/section/title")])
             );
         }
 
@@ -784,7 +823,7 @@ AllergyConcernAct/statusCode/@code
 ",
                     &document
                 ),
-                rows(&[
+                xml_rows(&[
                     (
                         "AllergiesSection/entry/act/@classCode",
                         1,
@@ -823,7 +862,7 @@ POCD_MT000040.Section/entry
 ",
                     &document
                 ),
-                rows(&[
+                xml_rows(&[
                     (
                         "2.16.840.1.113883.10.20.22.2.15/code/@codeSystem",
                         1,
@@ -838,7 +877,7 @@ POCD_MT000040.Section/entry
             );
             assert_eq!(
                 counted_xml("*/templateId/@extension\n", &document),
-                rows(&[("2.16.840.1.113883.10.20.22.2.15", 1, "/section")])
+                xml_rows(&[("2.16.840.1.113883.10.20.22.2.15", 1, "/section")])
             );
         }
 
@@ -864,7 +903,7 @@ MedicationActivity/@moodCode
 ",
                     &document
                 ),
-                rows(&[(
+                xml_rows(&[(
                     "2.16.840.1.113883.10.20.22.2.1/entry/@typeCode",
                     1,
                     "/section/entry/@typeCode"

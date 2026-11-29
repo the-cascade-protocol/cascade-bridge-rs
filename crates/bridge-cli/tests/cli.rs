@@ -1424,7 +1424,15 @@ POCD_MT000040.Section/entry
             .lines()
             .filter(|row| row.contains("Allergies"))
             .collect();
-        assert_eq!(rows, ["not-carried\tAllergies/code/@codeSystem\tstring\t"]);
+        assert_eq!(
+            rows,
+            [
+                "not-carried\tAllergies/code/@codeSystem\tstring\t",
+                "not-carried\tAllergies/entry/@typeCode\tstring\t",
+                "not-carried\tAllergies/entry/act\tPOCD_MT000040.Act\t5",
+            ],
+            "the rows its schema type's lines leave, none for a field they reach"
+        );
     }
 }
 

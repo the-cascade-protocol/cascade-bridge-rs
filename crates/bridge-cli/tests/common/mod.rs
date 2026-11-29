@@ -223,10 +223,10 @@ pub const AN_XML_DOCUMENT_THE_LIST_LEAVES_SOME_OF: &str = r#"<section xmlns="urn
 
 /// The rows `convert --not-carried` writes of `AN_XML_DOCUMENT_THE_LIST_LEAVES_SOME_OF`.
 pub const NOT_CARRIED_OF_AN_XML_DOCUMENT: &str = "?place\t?count\t?first
-ConcernAct/code/@codeSystem\t1\t/section/entry/act/code/@codeSystem
-POCD_MT000040.Section/code/@codeSystem\t1\t/section/code/@codeSystem
-POCD_MT000040.Section/entry/@typeCode\t1\t/section/entry/@typeCode
-POCD_MT000040.Section/title\t1\t/section/title
+ConcernAct/code/@codeSystem\t1\t/*[local-name()='section' and namespace-uri()='urn:hl7-org:v3']/*[local-name()='entry' and namespace-uri()='urn:hl7-org:v3'][1]/*[local-name()='act' and namespace-uri()='urn:hl7-org:v3'][1]/*[local-name()='code' and namespace-uri()='urn:hl7-org:v3'][1]/@codeSystem
+POCD_MT000040.Section/code/@codeSystem\t1\t/*[local-name()='section' and namespace-uri()='urn:hl7-org:v3']/*[local-name()='code' and namespace-uri()='urn:hl7-org:v3'][1]/@codeSystem
+POCD_MT000040.Section/entry/@typeCode\t1\t/*[local-name()='section' and namespace-uri()='urn:hl7-org:v3']/*[local-name()='entry' and namespace-uri()='urn:hl7-org:v3'][1]/@typeCode
+POCD_MT000040.Section/title\t1\t/*[local-name()='section' and namespace-uri()='urn:hl7-org:v3']/*[local-name()='title' and namespace-uri()='urn:hl7-org:v3'][1]
 ";
 
 /// The tiny adapter copied to `to` with the accounting struck out of its crate.

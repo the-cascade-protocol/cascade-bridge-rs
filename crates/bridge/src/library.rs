@@ -471,8 +471,8 @@ impl Conversion {
     }
 
     /// Each place of the document the adapter's list of carried fields does not carry, sorted by
-    /// place; `None` where the convert did not ask, or the adapter names no list or has no JSON
-    /// Schema to read the types of its nodes from.
+    /// place; `None` where the convert did not ask, or the adapter names no list or has neither a
+    /// JSON Schema nor an XML Schema to read the types of its nodes from.
     pub fn not_carried_rows(&self) -> Option<&[NotCarried]> {
         self.not_carried.as_deref()
     }

@@ -1,5 +1,6 @@
 use super::json_types::{Defined, SchemaTypes};
 use crate::error::Result;
+use crate::lift::xml::Step as Address;
 use crate::validate::xsd::Xsd;
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -17,16 +18,28 @@ const XS: &str = "http://www.w3.org/2001/XMLSchema";
 /// The one attribute of the `xsi:` namespace that is a field: every element may state its type.
 pub(crate) const XSI_TYPE: &str = "@xsi:type";
 
-/// An element of a document as a validation run found it: its step, the name of its schema type,
-/// each attribute that is a field with its value, and its child elements, all in document order.
+/// An attribute that is a field: its name as a line writes it, its value, and the step that
+/// selects it from its element.
+pub(crate) struct Attribute {
+    pub(crate) field: String,
+    pub(crate) value: String,
+    pub(crate) address: String,
+}
+
+/// An element of a document as a validation run found it: its step as a line writes it, the XPath
+/// step that selects it, the name of its schema type, each attribute that is a field, and its child
+/// elements, all in document order.
 pub(crate) struct Element {
     pub(crate) step: String,
+    pub(crate) address: Address,
     pub(crate) of: Option<String>,
-    pub(crate) attributes: Vec<(String, String)>,
+    pub(crate) attributes: Vec<Attribute>,
     pub(crate) children: Vec<Element>,
 }
 
 impl Element {
+    /// Whether the run left an element untyped, so that the table of the schema's types, which is
+    /// built only once asked for, is built for a document that needs it.
     pub(crate) fn holds_one_untyped(&self) -> bool {
         self.of.is_none() || self.children.iter().any(Element::holds_one_untyped)
     }
@@ -35,9 +48,14 @@ impl Element {
     /// inside it) by its `xsi:type`, else by the type its parent's type gives its step.
     pub(crate) fn type_untyped(&mut self, types: &SchemaTypes, parent: Option<&str>) {
         if self.of.is_none() {
-            let stated = self.attributes.iter().find(|(step, _)| step == XSI_TYPE);
+            let stated = self
+                .attributes
+                .iter()
+                .find(|attribute| attribute.field == XSI_TYPE);
             self.of = match stated {
-                Some((_, of)) => Some(of.rsplit(':').next().unwrap_or(of).to_owned()),
+                Some(Attribute { value: of, .. }) => {
+                    Some(of.rsplit(':').next().unwrap_or(of).to_owned())
+                }
                 None => parent
                     .and_then(|parent| types.member(parent, &self.step))
                     .map(str::to_owned),
@@ -92,9 +110,22 @@ impl ValidationEventHandler for Typing<'_> {
         let of = info
             .schema_type
             .filter(|key| !set.is_any_type(*key))
-            .map(|key| type_name(set, key).unwrap_or_else(|| view.local_name.to_owned()));
+            .and_then(|key| type_name(set, key));
+        let namespace =
+            Some(view.namespace_uri.to_owned()).filter(|namespace| !namespace.is_empty());
+        let position = self.open.last().map_or(1, |parent| {
+            let same = |child: &&Element| {
+                child.address.local == view.local_name && child.address.namespace == namespace
+            };
+            parent.children.iter().filter(same).count() + 1
+        });
         self.open.push(Element {
             step: step(self.xsd, view.namespace_uri, view.prefix, view.local_name),
+            address: Address {
+                local: view.local_name.to_owned(),
+                namespace,
+                position,
+            },
             of,
             attributes: Vec::new(),
             children: Vec::new(),
@@ -116,8 +147,18 @@ impl ValidationEventHandler for Typing<'_> {
                 step(self.xsd, namespace, view.prefix, view.local_name)
             ),
         };
+        let address = Address {
+            local: view.local_name.to_owned(),
+            namespace: Some(view.namespace_uri.to_owned())
+                .filter(|namespace| !namespace.is_empty()),
+            position: 1,
+        };
         if let Some(element) = self.open.last_mut() {
-            element.attributes.push((field, view.value.to_owned()));
+            element.attributes.push(Attribute {
+                field,
+                value: view.value.to_owned(),
+                address: format!("@{}", address.write(false)),
+            });
         }
         Ok(())
     }
@@ -201,6 +242,16 @@ pub(crate) fn types(xsd: &Xsd) -> SchemaTypes {
     SchemaTypes::named(types)
 }
 
+/// Each attribute use with its resolved form: `resolved` runs parallel to `uses` but may be shorter
+/// (or empty) before the schema is resolved, so a use with none is paired with `None`.
+fn paired<'a, U, R>(
+    uses: &'a [U],
+    resolved: &'a [R],
+) -> impl Iterator<Item = (&'a U, Option<&'a R>)> {
+    uses.iter()
+        .zip(resolved.iter().map(Some).chain(std::iter::repeat(None)))
+}
+
 /// The attributes of a complex type, its attribute groups' and its base types', each once.
 fn attributes(set: &SchemaSet, xsd: &Xsd, key: ComplexTypeKey, into: &mut Defined) {
     let mut at = Some(key);
@@ -208,16 +259,7 @@ fn attributes(set: &SchemaSet, xsd: &Xsd, key: ComplexTypeKey, into: &mut Define
         let Some(data) = set.arenas.complex_types.get(key) else {
             return;
         };
-        let mut uses: Vec<_> = data
-            .attributes
-            .iter()
-            .zip(
-                data.resolved_attributes
-                    .iter()
-                    .map(Some)
-                    .chain(std::iter::repeat(None)),
-            )
-            .collect();
+        let mut uses: Vec<_> = paired(&data.attributes, &data.resolved_attributes).collect();
         let mut groups = data.resolved_attribute_groups.clone();
         let mut seen = Vec::new();
         while let Some(group) = groups.pop() {
@@ -228,14 +270,7 @@ fn attributes(set: &SchemaSet, xsd: &Xsd, key: ComplexTypeKey, into: &mut Define
             let Some(data) = set.arenas.attribute_groups.get(group) else {
                 continue;
             };
-            uses.extend(
-                data.attributes.iter().zip(
-                    data.resolved_attributes
-                        .iter()
-                        .map(Some)
-                        .chain(std::iter::repeat(None)),
-                ),
-            );
+            uses.extend(paired(&data.attributes, &data.resolved_attributes));
             groups.extend(data.resolved_attribute_groups.iter().copied());
         }
         for (used, resolved) in uses {

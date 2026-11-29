@@ -257,16 +257,22 @@ impl Reading {
     fn into(&self, list: &List, step: &str, mut frames: Vec<Frame>, into: Option<&str>) -> Self {
         let mut place = self.place.clone();
         place.steps.push(step.to_owned());
-        if let Some(of) = into.filter(|of| list.names_type(of) || list.names_type(ANY)) {
-            let frame = Frame {
-                of: of.to_owned(),
-                steps: Vec::new(),
-            };
-            if !frames.contains(&frame) {
-                frames.push(frame.clone());
-            }
-            if list.names_type(of) {
-                place = frame;
+        let star_lines = list.names_type(ANY);
+        if let Some(of) = into {
+            let own_lines = list.names_type(of);
+            // A type with no lines of its own is still read by the `*` lines, so it gets a frame,
+            // but its place stays the field's: no row is named for a type no line is written on.
+            if own_lines || star_lines {
+                let frame = Frame {
+                    of: of.to_owned(),
+                    steps: Vec::new(),
+                };
+                if !frames.contains(&frame) {
+                    frames.push(frame.clone());
+                }
+                if own_lines {
+                    place = frame;
+                }
             }
         }
         Self {
@@ -432,7 +438,7 @@ impl Carried {
         }
         let mut counting = Counting {
             carried: self,
-            at: vec![root.step.clone()],
+            at: vec![root.address.write(false)],
             xml: true,
             counted: BTreeMap::new(),
         };
@@ -460,8 +466,8 @@ impl Carried {
                     element
                         .attributes
                         .iter()
-                        .filter(|(step, _)| step == last)
-                        .map(|(_, id)| id.as_str()),
+                        .filter(|attribute| &attribute.field == last)
+                        .map(|attribute| attribute.value.as_str()),
                 ),
                 [step, rest @ ..] => {
                     for child in element.children.iter().filter(|child| &child.step == step) {
@@ -631,7 +637,7 @@ impl Counting<'_> {
             let inside = element
                 .attributes
                 .iter()
-                .map(|(step, _)| step.as_str())
+                .map(|attribute| attribute.field.as_str())
                 .chain(element.children.iter().map(|child| child.step.as_str()));
             if !schema.is_some_and(|of| list.reaches_any(of, inside)) {
                 return self.count(ids[0].to_owned());
@@ -661,24 +667,19 @@ impl Counting<'_> {
         let carried = self.carried;
         let list = &carried.list;
         let stating = reading.stating.as_deref();
-        for (step, _) in &element.attributes {
-            if stating == Some(std::slice::from_ref(step)) {
+        for attribute in &element.attributes {
+            let field = &attribute.field;
+            if stating == Some(std::slice::from_ref(field)) {
                 continue;
             }
-            if !reading.everything && list.reach(&reading.frames, step).0 == Reach::Not {
-                self.at.push(step.clone());
-                self.count(reading.place(step));
+            if !reading.everything && list.reach(&reading.frames, field).0 == Reach::Not {
+                self.at.push(attribute.address.clone());
+                self.count(reading.place(field));
                 self.at.pop();
             }
         }
-        let mut positions: HashMap<&str, usize> = HashMap::new();
         for child in &element.children {
-            let position = positions.entry(&child.step).or_default();
-            *position += 1;
-            self.at.push(match *position {
-                1 => child.step.clone(),
-                n => format!("{}[{n}]", child.step),
-            });
+            self.at.push(child.address.write(true));
             let below = stating
                 .and_then(|path| path.split_first())
                 .filter(|(first, rest)| **first == child.step && !rest.is_empty())
@@ -729,9 +730,16 @@ impl Carried {
             .collect();
         let mut not_carried = BTreeMap::new();
         for of in named {
-            let reading = Reading::of(of, None, self.names_an_absolute_id(of));
+            let named = Reading::of(of, None, self.names_an_absolute_id(of));
             let mut common: Option<BTreeMap<_, _>> = None;
             for schema in self.schema_types(types, of) {
+                let mut reading = named.clone();
+                if schema != of {
+                    reading.frames.push(Frame {
+                        of: schema.to_owned(),
+                        steps: Vec::new(),
+                    });
+                }
                 let mut rows = BTreeMap::new();
                 self.uncovered(types, schema, &reading, &mut HashSet::new(), &mut rows);
                 if let Some(kept) = &mut common {

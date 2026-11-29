@@ -797,7 +797,7 @@ Annotation/text
             ),
             rows(&[
                 ("itemType/@id", 1, "/item/@id"),
-                ("itemType/note", 2, "/item/note"),
+                ("itemType/note", 2, "/item/note[1]"),
             ])
         );
     }
