@@ -94,13 +94,6 @@ impl Fixture {
                 .map(|(iri, files)| Named { iri, files }),
         }
     }
-
-    pub fn at(self, iri: &str) -> Self {
-        Self {
-            iri: iri.to_owned(),
-            ..self
-        }
-    }
 }
 
 impl Resolver for Fixture {
@@ -245,10 +238,6 @@ WHERE {
 }
 "#,
     )
-}
-
-pub fn findings(resolver: &dyn Resolver, input: &str) -> Vec<Quad> {
-    converted(resolver, input).findings
 }
 
 pub fn objects(quads: &[Quad], subject: &str, predicate: &str) -> Vec<Term> {
