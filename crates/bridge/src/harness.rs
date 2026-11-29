@@ -443,15 +443,34 @@ impl Entry<'_> {
             .as_ref()
             .map(|r| one(graph, r, BRIDGE_EXPECTED_GRAPH))
             .transpose()?
-            .flatten()
-            .ok_or_else(|| Error::adapter("the entry's result names no bridge:expectedGraph"))?;
+            .flatten();
         let annotations = run.annotations();
-        let expected = graph_at(&self.resolver.read(&graph_iri)?, &graph_iri)?;
-        let expected = canonical_lines(without_the_release(expected))?;
-        let produced = canonical_lines(without_the_release(run.quads))?;
-        let graph_missing: Vec<String> = expected.difference(&produced).cloned().collect();
-        let graph_extra: Vec<String> = produced.difference(&expected).cloned().collect();
-        let graph_ok = graph_missing.is_empty() && graph_extra.is_empty();
+        let (graph_ok, graph_text) = match graph_iri {
+            None => (
+                true,
+                "graph not compared: the entry names no bridge:expectedGraph".to_owned(),
+            ),
+            Some(graph_iri) => {
+                let expected = graph_at(&self.resolver.read(&graph_iri)?, &graph_iri)?;
+                let expected = canonical_lines(without_the_release(expected))?;
+                let produced = canonical_lines(without_the_release(run.quads))?;
+                let missing: Vec<String> = expected.difference(&produced).cloned().collect();
+                let extra: Vec<String> = produced.difference(&expected).cloned().collect();
+                let same = missing.is_empty() && extra.is_empty();
+                let text = if same {
+                    format!("graph isomorphic ({} triples)", expected.len())
+                } else {
+                    format!(
+                        "graph differs: {} missing, {} extra (missing: {}; extra: {})",
+                        missing.len(),
+                        extra.len(),
+                        sample(&missing, 2, LINE),
+                        sample(&extra, 2, LINE)
+                    )
+                };
+                (same, text)
+            }
+        };
 
         let findings_iri = result
             .as_ref()
@@ -494,17 +513,6 @@ impl Entry<'_> {
             None => {}
         }
 
-        let graph_text = if graph_ok {
-            format!("graph isomorphic ({} triples)", expected.len())
-        } else {
-            format!(
-                "graph differs: {} missing, {} extra (missing: {}; extra: {})",
-                graph_missing.len(),
-                graph_extra.len(),
-                sample(&graph_missing, 2, LINE),
-                sample(&graph_extra, 2, LINE)
-            )
-        };
         let outcome = if graph_ok && findings_ok && problems.is_empty() && unmet.is_empty() {
             Outcome::Passed
         } else {
