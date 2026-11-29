@@ -22,8 +22,8 @@ rustup target add wasm32-unknown-unknown
 Some checks read the real adapters from sibling folders:
 [cascade-bridge-adapter-ccda](https://github.com/the-cascade-protocol/cascade-bridge-adapter-ccda) and
 [cascade-bridge-adapter-fhir-r4](https://github.com/the-cascade-protocol/cascade-bridge-adapter-fhir-r4), cloned beside this
-repository. The unit tests do not need them; one step of the `tests, format and lints` check does, and CI checks them out
-for it.
+repository. The unit tests do not need them; the adapter steps of `.github/workflows/ci.yml` do, and CI checks them out
+for those.
 
 `package/build.sh` is a POSIX shell script, so on Windows run it from Git Bash or WSL. Its first run installs
 `wasm-bindgen-cli` with `cargo install`, which needs the network and is slow.
