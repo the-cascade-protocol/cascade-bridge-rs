@@ -103,6 +103,14 @@ test("change refuses a path that selects several places, saying how many, and a 
   assert.throws(() => change(xml, "//item/@code", "9"), /selects 3 places/);
   assert.throws(() => change(xml, "/doc/item[7]/@id", "e"), /item\[7\]/);
   assert.throws(() => change(xml, "//item[@id='z']/@code", "9"), /selects nothing/);
+  assert.throws(() => change(xml, "//other/@id", "e"), /selects nothing/);
+});
+
+test("add puts XML at the end of the element a path selects, into an element written empty too", () => {
+  const added = helper.add(xml, "/doc", `<item id="e"/>`);
+  assert.deepEqual(readAll(added, "//item/@id"), ["a", "b", "d", "e"]);
+  assert.equal(read(helper.add(xml, "//item[@id='d']", "<name>n</name>"), "//item[@id='d']/name"), "n");
+  assert.throws(() => helper.add(xml, "//item", "<x/>"), /selects 3 places/);
 });
 
 test("change removing a place the document does not hold is no change", () => {
