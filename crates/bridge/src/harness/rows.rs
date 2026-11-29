@@ -494,7 +494,9 @@ mod tests {
                     let result = case.judged();
                     assert_eq!(result.outcome, Outcome::Passed, "{}", said(&result));
                     assert!(
-                        said(&result).contains("graph not compared: the entry names no bridge:expectedGraph"),
+                        said(&result).contains(
+                            "graph not compared: the entry names no bridge:expectedGraph"
+                        ),
                         "{}",
                         said(&result)
                     );
