@@ -405,7 +405,7 @@ function runConvert(parsed) {
     if (parsed.notCarried !== undefined) {
       const rows = (conversion.notCarried ?? []).map((row) => `${row.place}\t${row.count}\t${row.first}\n`);
       at(parsed.notCarried, () => writeFileSync(parsed.notCarried, `?place\t?count\t?first\n${rows.join("")}`));
-      process.stderr.write(`Not carried ${parsed.notCarried}\n`);
+      process.stderr.write(`Left out ${parsed.notCarried}\n`);
     }
     if (parsed.out !== undefined) {
       at(parsed.out, () => writeFileSync(parsed.out, conversion.graph));

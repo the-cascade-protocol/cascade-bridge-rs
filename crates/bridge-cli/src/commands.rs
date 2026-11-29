@@ -673,7 +673,7 @@ fn convert(arguments: &Convert) -> Result<u8, String> {
             let _ = writeln!(rows, "{}\t{}\t{}", row.place, row.count, row.first);
         }
         written(path, rows.as_bytes())?;
-        eprintln!("Not carried {path}");
+        eprintln!("Left out {path}");
     }
 
     if let Some(stages) = conversion.stages() {

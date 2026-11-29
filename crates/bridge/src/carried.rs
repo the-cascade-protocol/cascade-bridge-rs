@@ -134,11 +134,19 @@ impl List {
         self.names.get(id).map_or(id, String::as_str)
     }
 
-    /// Whether `name` is `_x` and no line reads `x`: the member holds only what `x` is missing,
-    /// so it is no place of its own.
-    fn is_beside_a_field_not_carried(&self, frames: &[Frame], name: &str) -> bool {
-        name.strip_prefix('_')
-            .is_some_and(|field| self.reach(frames, field).0 == Reach::Not)
+    /// Whether `name` is `_x`, `x_is_there` (the source schema defines `x`, or the document holds
+    /// it beside `_x`) and no line reads `x`: the member holds only what `x` is missing, and `x`'s
+    /// own row says so, so it is no place of its own.
+    fn is_beside_a_field_not_carried(
+        &self,
+        frames: &[Frame],
+        name: &str,
+        x_is_there: bool,
+    ) -> bool {
+        x_is_there
+            && name
+                .strip_prefix('_')
+                .is_some_and(|field| self.reach(frames, field).0 == Reach::Not)
     }
 
     /// How far the lines read through `frames` reach the field `step`, and the frames that go on
@@ -445,6 +453,13 @@ impl Counting<'_> {
         };
         let carried = self.carried;
         for (name, value) in members {
+            let beside = carried.list.is_beside_a_field_not_carried(
+                &reading.frames,
+                name,
+                members
+                    .iter()
+                    .any(|(other, _)| name.strip_prefix('_') == Some(other)),
+            );
             let stating = reading.stating.as_deref();
             if stating == Some(std::slice::from_ref(name)) {
                 continue;
@@ -459,11 +474,11 @@ impl Counting<'_> {
                 Value::Array(items) => {
                     for (index, item) in items.iter().enumerate() {
                         self.at.push(index.to_string());
-                        self.field(item, of, name, reading, below.clone());
+                        self.field(item, of, name, reading, below.clone(), beside);
                         self.at.pop();
                     }
                 }
-                _ => self.field(value, of, name, reading, below),
+                _ => self.field(value, of, name, reading, below, beside),
             }
             self.at.pop();
         }
@@ -476,6 +491,7 @@ impl Counting<'_> {
         name: &str,
         reading: &Reading,
         mut stating: Option<Vec<String>>,
+        beside: bool,
     ) {
         let carried = self.carried;
         let mut step = name;
@@ -494,10 +510,7 @@ impl Counting<'_> {
         };
         let mut next = match reach {
             Reach::Not => {
-                if !carried
-                    .list
-                    .is_beside_a_field_not_carried(&reading.frames, name)
-                {
+                if !beside {
                     self.count(reading.place(step));
                 }
                 return;
@@ -656,7 +669,7 @@ impl Carried {
                 (Reach::Not, _) => {
                     if self
                         .list
-                        .is_beside_a_field_not_carried(&reading.frames, name)
+                        .is_beside_a_field_not_carried(&reading.frames, name, true)
                     {
                         continue;
                     }

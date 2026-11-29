@@ -480,5 +480,13 @@ Patient/gender
             counted("Patient/gender\nPatient/birthDate\n", patient),
             rows(&[("Patient/_birthDate", 1, "/_birthDate")])
         );
+        let declined = r#"{
+          "resourceType": "Patient",
+          "_multipleBirthBoolean": {"extension": [{"url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason", "valueCode": "asked-declined"}]}
+        }"#;
+        assert_eq!(
+            counted("Patient/gender\n", declined),
+            rows(&[("Patient/_multipleBirthBoolean", 1, "/_multipleBirthBoolean")])
+        );
     }
 }
