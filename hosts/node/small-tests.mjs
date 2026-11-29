@@ -151,14 +151,16 @@ function notesAt(conversion, at) {
 
 const STEP = /\*\[local-name\(\)='([^']*)' and namespace-uri\(\)='([^']*)'\]/g;
 const isXmlPlace = (place) => place.startsWith("/*[local-name()");
-const isAt = (place, at) => place === at || plain(place) === at || (at.startsWith("//") && plain(place).endsWith(at.slice(1)));
+const isAt = (place, at) =>
+  place === at || plain(place) === at || (at.startsWith("//") && plain(place).endsWith(at.slice(1)));
 
 // A place the adapter writes as XPath, `/*[local-name()='observation' and namespace-uri()='urn:hl7-org:v3'][1]`,
 // written as a person writes it: `/observation`. A step is numbered only past the first, and a name in the
 // sdtc namespace keeps its prefix. A JSON pointer is returned as it is.
 export function plain(place) {
   if (!place.includes("local-name()")) return place;
-  return place.replace(STEP, (_, name, uri) => (uri === "urn:hl7-org:sdtc" ? `sdtc:${name}` : name)).replace(/\[1\]/g, "");
+  const named = (_, name, uri) => (uri === "urn:hl7-org:sdtc" ? `sdtc:${name}` : name);
+  return place.replace(STEP, named).replace(/\[1\]/g, "");
 }
 
 function run(document, envelope, facts) {
@@ -211,13 +213,17 @@ export const readAll = (document, path) => evaluate([parseXml(document)], parseP
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 const decode = (text) =>
   text.replace(/&(?:#x([0-9A-Fa-f]+)|#(\d+)|(\w+));/g, (all, hex, decimal, name) =>
-    hex ? String.fromCodePoint(parseInt(hex, 16)) : decimal ? String.fromCodePoint(Number(decimal)) : (ENTITIES[name] ?? all),
+    hex || decimal
+      ? String.fromCodePoint(hex ? parseInt(hex, 16) : Number(decimal))
+      : (ENTITIES[name] ?? all),
   );
 const escapeText = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 const escapeAttribute = (text, quote) => escapeText(text).replaceAll(quote, quote === '"' ? "&quot;" : "&apos;");
 
-const TOKEN =
-  /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<![^>]*>|<\/([^\s>]+)\s*>|<([^\s/>]+)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
+const SKIPPED = String.raw`<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<![^>]*>`;
+const CLOSING = String.raw`<\/([^\s>]+)\s*>`;
+const OPENING = String.raw`<([^\s/>]+)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>`;
+const TOKEN = new RegExp(`${SKIPPED}|${CLOSING}|${OPENING}`, "g");
 const ATTRIBUTE = /\s+([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 
 // The document as elements with the offsets of their parts in the text, so a change is a splice.
@@ -227,7 +233,9 @@ function parseXml(text) {
   for (const token of text.matchAll(TOKEN)) {
     const [whole, closing, name, attributes, selfClosing] = token;
     if (closing !== undefined) {
-      if (closing !== node.name) throw new Error(`not well formed: </${closing}> at ${token.index} closes <${node.name}>`);
+      if (closing !== node.name) {
+        throw new Error(`not well formed: </${closing}> at ${token.index} closes <${node.name}>`);
+      }
       Object.assign(node, { closeStart: token.index, end: token.index + whole.length });
       node = node.parent;
     } else if (name !== undefined) {
@@ -237,7 +245,10 @@ function parseXml(text) {
         const value = found[2] ?? found[3];
         const end = token.index + 1 + name.length + found.index + found[0].length;
         const quote = found[2] === undefined ? "'" : '"';
-        element.attributes.push({ name: found[1], value: decode(value), owner: element, quote, start: end - found[0].length, end, from: end - 1 - value.length, to: end - 1 });
+        const start = end - found[0].length;
+        const from = end - 1 - value.length;
+        const attribute = { name: found[1], value: decode(value), owner: element, quote, start, end, from, to: end - 1 };
+        element.attributes.push(attribute);
       }
       node.children.push(element);
       if (selfClosing) Object.assign(element, { selfClosing: true, end: element.openEnd });
@@ -248,6 +259,7 @@ function parseXml(text) {
   return document;
 }
 
+const CONTENT = /<!\[CDATA\[([\s\S]*?)\]\]>|<(?:[^>"']|"[^"]*"|'[^']*')*>|([^<]+)/g;
 // An element's text is what is inside it, tags and comments left out, entities decoded.
 function valueOf(node) {
   if (node.quote) return node.value;
@@ -255,7 +267,7 @@ function valueOf(node) {
   return node.text
     .slice(node.openEnd, node.closeStart)
     .replace(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g, "")
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>|<(?:[^>"']|"[^"]*"|'[^']*')*>|([^<]+)/g, (_, cdata, text) => cdata ?? (text ? decode(text) : ""));
+    .replace(CONTENT, (_, cdata, text) => cdata ?? (text ? decode(text) : ""));
 }
 
 function parsePath(path) {
@@ -277,9 +289,11 @@ function parsePath(path) {
     const raw = path.slice(from, end);
     const test = raw.split("[")[0];
     if (!/^(@?[\w.-]+(:[\w.-]+)?|\*|@\*)$/.test(test)) {
-      throw new Error(`the XPath step "${raw}" of "${path}" is not one a test can use: a name, @name, *, // and [predicates]`);
+      const usable = "a name, @name, *, // and [predicates]";
+      throw new Error(`the XPath step "${raw}" of "${path}" is not one a test can use: ${usable}`);
     }
-    const predicates = [...raw.slice(test.length).matchAll(/\[((?:[^\]'"]|'[^']*'|"[^"]*")*)\]/g)].map(([, p]) => predicate(p, path));
+    const groups = raw.slice(test.length).matchAll(/\[((?:[^\]'"]|'[^']*'|"[^"]*")*)\]/g);
+    const predicates = [...groups].map(([, p]) => predicate(p, path));
     steps.push({ axis, test, predicates });
     if (end >= path.length) return steps;
     axis = path[end + 1] === "/" ? "descendant" : "child";
@@ -345,7 +359,8 @@ function edit(text, node, value) {
     let from = node.start;
     while (/[ \t]/.test(text[from - 1] ?? "")) from--;
     const lineStart = from === 0 || text[from - 1] === "\n";
-    const to = lineStart ? node.end + (text.startsWith("\r\n", node.end) ? 2 : text[node.end] === "\n" ? 1 : 0) : node.end;
+    const newline = text.startsWith("\r\n", node.end) ? 2 : text[node.end] === "\n" ? 1 : 0;
+    const to = lineStart ? node.end + newline : node.end;
     return splice(lineStart ? from : node.start, to, "");
   }
   if (node.selfClosing) return splice(node.openEnd - 2, node.end, `>${escapeText(value)}</${node.name}>`);
@@ -366,7 +381,8 @@ function make(text, document, path, value) {
   const missing = steps.slice(made);
   const attribute = missing.at(-1).test.startsWith("@") ? missing.pop() : undefined;
   const cannot = (step, position) => {
-    throw new Error(`${path} selects nothing, and ${step.test}${position ? `[${position}]` : ""} is not a place change can make`);
+    const place = `${step.test}${position ? `[${position}]` : ""}`;
+    throw new Error(`${path} selects nothing, and ${place} is not a place change can make`);
   };
   missing.forEach((step, index) => {
     const position = step.predicates.find((p) => p.position !== undefined)?.position;
@@ -374,7 +390,8 @@ function make(text, document, path, value) {
     const unplaced = step.predicates.some((p) => p.position === undefined) || step.axis === "descendant";
     if (unplaced || step.test === "*" || (position ?? next) !== next) cannot(step, position);
   });
-  if (attribute && (attribute.test === "@*" || attribute.predicates.length || parent.openEnd === undefined)) cannot(attribute);
+  const unmakable = attribute && (attribute.test === "@*" || attribute.predicates.length || !parent.openEnd);
+  if (unmakable) cannot(attribute);
   const named = attribute && ` ${attribute.test.slice(1)}="${escapeAttribute(value, '"')}"`;
   if (missing.length > 0) return insert(text, parent, build(missing, named, attribute ? undefined : escapeText(value)));
   let at = parent.selfClosing ? parent.openEnd - 2 : parent.openEnd - 1;
@@ -388,7 +405,9 @@ function build([{ test }, ...rest], attribute, content) {
 }
 
 function insert(text, parent, fragment) {
-  if (parent.selfClosing) return text.slice(0, parent.openEnd - 2) + `>${fragment}</${parent.name}>` + text.slice(parent.end);
+  if (parent.selfClosing) {
+    return `${text.slice(0, parent.openEnd - 2)}>${fragment}</${parent.name}>${text.slice(parent.end)}`;
+  }
   return text.slice(0, parent.closeStart) + fragment + text.slice(parent.closeStart);
 }
 
