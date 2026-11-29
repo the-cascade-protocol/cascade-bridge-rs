@@ -1401,6 +1401,31 @@ mod saying_what_the_list_does_not_cover {
             COVERAGE_OF_AN_XML_ADAPTER_WITH_A_LIST
         );
     }
+
+    #[test]
+    fn reads_a_template_name_with_the_lines_of_its_schema_type_as_well_as_its_own() {
+        let adapter = scratch();
+        an_xml_adapter_with_a_list(adapter.path());
+        std::fs::write(
+            adapter.path().join("carried.txt"),
+            "Allergies = 7.8.9
+*/templateId/@extension
+*/@xsi:type
+Allergies/title
+POCD_MT000040.Section/code/@code
+POCD_MT000040.Section/entry
+",
+        )
+        .expect("the list");
+        let run = cascade_bridge(&["coverage", &adapter.path().to_string_lossy()]);
+        succeeded(&run);
+        let printed = String::from_utf8_lossy(&run.stdout);
+        let rows: Vec<&str> = printed
+            .lines()
+            .filter(|row| row.contains("Allergies"))
+            .collect();
+        assert_eq!(rows, ["not-carried\tAllergies/code/@codeSystem\tstring\t"]);
+    }
 }
 
 /// Telling what a document held that the adapter does not carry · cascade-bridge convert --not-carried
