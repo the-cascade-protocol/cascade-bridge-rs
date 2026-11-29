@@ -472,7 +472,10 @@ Patient/gender
             rows(&[("Patient/birthDate", 1, "/birthDate")])
         );
         let without_the_field = patient.replace("\"birthDate\": \"1970-01-01\",", "");
-        assert_eq!(counted("Patient/gender\n", &without_the_field), rows(&[]));
+        assert_eq!(
+            counted("Patient/gender\n", &without_the_field),
+            rows(&[("Patient/_birthDate", 1, "/_birthDate")])
+        );
         assert_eq!(
             counted("Patient/gender\nPatient/birthDate\n", patient),
             rows(&[("Patient/_birthDate", 1, "/_birthDate")])
