@@ -40,7 +40,8 @@ function declared(folder) {
   const taken = new Set(Object.values(PREFIXES));
   const found = {};
   for (const key of [...folder.files.keys()].filter((key) => key.endsWith(".rq")).sort()) {
-    for (const [, name, iri] of new TextDecoder().decode(folder.files.get(key)).matchAll(/^PREFIX\s+([A-Za-z][\w.-]*:)\s*<([^>]*)>/gim)) {
+    const query = new TextDecoder().decode(folder.files.get(key));
+    for (const [, name, iri] of query.matchAll(/^PREFIX\s+([A-Za-z][\w.-]*:)\s*<([^>]*)>/gim)) {
       if (!taken.has(name)) found[iri] ??= name;
     }
   }
@@ -91,11 +92,12 @@ function nodes(ntriples) {
 // - `absent`: each value the source said was absent and why, as { property: reason }.
 // - `notes`: what it reported, as { place in the record: { note: value } }; a note on no one place,
 //   such as the source schema's, is under "".
-// - `node(id)`: a node a term of the version points at, such as `node(version["cascade:resultQuantity"][0])`, in the
-//   shape of `version`; { } where the adapter wrote no such node.
+// - `node(term)`: the node a term of the version points at, such as `node(version["cascade:resultQuantity"])`, in
+//   the shape of `version`; { } where the adapter wrote none, so a test fails on the value it expected. It also
+//   takes a node's id, `node(version["cascade:resultQuantity"][0])`.
 // `envelope` is an IRI against the adapter's crate ("#envelope-resource"); `facts` a path in the adapter.
 export function convert(document, { at = "", envelope, facts } = {}) {
-  const { conversion, made, get, arrivals, placeOf } = run(document, envelope, facts);
+  const { conversion, get, arrivals, placeOf } = run(document, envelope, facts);
   const arrival = arrivals.find((node) => placeOf(node) === at);
   if (arrival === undefined) {
     const places = arrivals.map((node) => JSON.stringify(placeOf(node))).join(", ") || "none";
@@ -109,14 +111,17 @@ export function convert(document, { at = "", envelope, facts } = {}) {
       get(id)["cascade:absentReasonCode"][0],
     ]),
   );
-  return { version, record, arrival, absent, notes: notesAt(conversion, at), node: get };
+  const node = (term) => get(Array.isArray(term) ? term[0] : term);
+  return { version, record, arrival, absent, notes: notesAt(conversion, at), node };
 }
 
 // What the adapter reported about the resource at `at` when it made no record of it, such as a vital sign,
 // as `notes` of `convert`. It throws where the adapter did make a record there: use `convert`.
 export function reportedWithoutRecord(document, { at = "", envelope, facts } = {}) {
   const { conversion, arrivals, placeOf } = run(document, envelope, facts);
-  if (arrivals.some((node) => placeOf(node) === at)) throw new Error(`the adapter made a record of the document at "${at}"`);
+  if (arrivals.some((node) => placeOf(node) === at)) {
+    throw new Error(`the adapter made a record of the document at "${at}": use convert`);
+  }
   return notesAt(conversion, at);
 }
 
@@ -146,7 +151,7 @@ function run(document, envelope, facts) {
   const get = (id) => made.get(id) ?? {};
   const arrivals = [...made.values()].filter((node) => node["bridge:arrivedAs"]);
   const placeOf = (node) => get(node["oa:hasSelector"]?.[0])["rdf:value"]?.[0];
-  return { conversion, made, get, arrivals, placeOf };
+  return { conversion, get, arrivals, placeOf };
 }
 
 // A copy of `document` with the place at `path` set to `value`, or removed where `value` is
