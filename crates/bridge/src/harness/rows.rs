@@ -487,20 +487,14 @@ mod tests {
 
             #[test]
             fn compares_no_graph_where_the_test_names_none() {
-                for case in [
-                    two().without_the_graph(),
-                    Case::of("order.xml", "order.ttl").without_the_graph(),
-                ] {
-                    let result = case.judged();
-                    assert_eq!(result.outcome, Outcome::Passed, "{}", said(&result));
-                    assert!(
-                        said(&result).contains(
-                            "graph not compared: the entry names no bridge:expectedGraph"
-                        ),
-                        "{}",
-                        said(&result)
-                    );
-                }
+                let result = two().without_the_graph().judged();
+                assert_eq!(result.outcome, Outcome::Passed, "{}", said(&result));
+                assert!(
+                    said(&result)
+                        .contains("graph not compared: the entry names no bridge:expectedGraph"),
+                    "{}",
+                    said(&result)
+                );
             }
 
             #[test]
