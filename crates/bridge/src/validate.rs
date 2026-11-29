@@ -14,6 +14,10 @@ pub(crate) fn names_a_schema_rule(body: &str) -> bool {
 
 pub(crate) trait Schema: Send {
     fn errors(&self, text: &str) -> Result<Vec<SchemaFinding>>;
+
+    fn json(&self) -> Option<&json_schema::JsonSchema> {
+        None
+    }
 }
 
 pub(crate) struct SchemaFinding {

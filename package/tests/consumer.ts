@@ -2,6 +2,7 @@ import { Adapter, describe, Survey, test } from "../dist/cascade_bridge.js";
 import type {
   BridgeError,
   Conversion,
+  CoverageRow,
   Document,
   Named,
   Skip,
@@ -30,6 +31,7 @@ const conversion: Conversion = loaded.convert(document, { findings: true, census
 const graph: Uint8Array = conversion.graph;
 const findings: Uint8Array | undefined = conversion.findings;
 const owed: string[] = loaded.unmet(document, { executor: "compiled" });
+const uncovered: CoverageRow[] = loaded.coverage();
 const survey: Survey = new Survey();
 loaded.checkSurvey(document.envelope);
 loaded.survey(survey, "catalog.xml", document);
@@ -37,7 +39,7 @@ survey.notRead("notes.txt", "a symbolic link, which is not read");
 const surveyed: SurveyReport = survey.report({ kind: "Observation", under: "/resource" });
 survey.free();
 loaded.free();
-void [accepted, graph, findings, owed, surveyed.text, surveyed.tsv];
+void [accepted, graph, findings, owed, uncovered, surveyed.text, surveyed.tsv];
 
 const measured: Adapter = Adapter.loadForMeasurement(adapter, vocabulary, ["findings", "shapes"]);
 const loading: StageTime[] = measured.loadStages();

@@ -1,4 +1,5 @@
 use crate::budget::Budgets;
+use crate::carried::{Carried, CoverageRow};
 use crate::earl::{earl_report, ReportSubject};
 use crate::error::{Error, Result};
 use crate::finding_rows;
@@ -11,6 +12,7 @@ use crate::records::Supplied;
 use crate::resolver::{key, Maps};
 use crate::run::{self, prepare, prepare_skipping, Asked, Prepared, Source};
 use crate::survey::Survey;
+use crate::syntax::Syntax;
 use crate::terms::{
     BRIDGE_ADAPTER, BRIDGE_CASCADE_VOCABULARY_REPOSITORY, BRIDGE_CRATE_FILE, BRIDGE_ENVELOPE,
     BRIDGE_LOAD_FILE, BRIDGE_SOURCE_MEDIA_TYPE, BRIDGE_TEST_MANIFEST, BRIDGE_VOCABULARY_FILE,
@@ -184,6 +186,7 @@ fn described(description: &Description) -> Result<Vec<Quad>> {
 pub struct Loaded {
     adapter: load::Adapter,
     prepared: Prepared,
+    carried: Option<Carried>,
     unvalidated: Option<String>,
 }
 
@@ -227,7 +230,20 @@ fn loaded_by(
         )));
     }
     let prepared = preparing(&loaded, &maps)?;
+    let carried = loaded
+        .carried_fields
+        .as_deref()
+        .map(|iri| {
+            Carried::read(
+                &maps,
+                iri,
+                &loaded.paths_of_type_id_below_node,
+                prepared.json_source_schema(),
+            )
+        })
+        .transpose()?;
     Ok(Loaded {
+        carried,
         unvalidated: unvalidated_output(&loaded, &maps),
         adapter: loaded,
         prepared,
@@ -255,6 +271,30 @@ impl Loaded {
 
     pub fn accepts(&self, document: &Document<'_>) -> Result<bool> {
         run::accepts(&self.prepared, source(document))
+    }
+
+    /// What the adapter's list of carried fields does not cover of its source schema; it reads
+    /// no document.
+    pub fn coverage(&self) -> Result<Vec<CoverageRow>> {
+        let Some(carried) = &self.carried else {
+            return Err(Error::adapter(
+                "the adapter names no list of carried fields (bridge:carriedFields)",
+            ));
+        };
+        if self.prepared.syntax == Syntax::Xml {
+            return Err(Error::adapter(
+                "coverage reads the types of a JSON Schema; an XML Schema's types are not read yet",
+            ));
+        }
+        if self.adapter.source_schema.is_none() {
+            return Err(Error::adapter(
+                "the adapter names no source schema (bridge:sourceSchema)",
+            ));
+        }
+        let types = carried
+            .types()
+            .ok_or_else(|| Error::adapter("the adapter was loaded without its source schema"))?;
+        Ok(carried.coverage(types))
     }
 
     pub fn convert(&self, document: &Document<'_>) -> Result<Conversion> {

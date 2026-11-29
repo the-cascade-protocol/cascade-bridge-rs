@@ -16,11 +16,13 @@ import { at, complete, fileIri, Folder, iriOf, KINDS, METADATA, reason, Refusal 
 const USAGE = `usage: cascade-bridge test <adapter-dir> [--vocabularies <directory>] [--earl <out.ttl>] [--datasets] [--owed]
        cascade-bridge convert <adapter-dir> <document> [--envelope <iri>] [--facts <file>] [--vocabularies <directory>] [--out <file>] [--findings <file>] [--finding-rows <file>] [--format turtle|ntriples] [--owed]
        cascade-bridge survey <adapter-dir> <folder> [--envelope <iri>] [--tsv <file>] [--kind <kind>] [--under <path>]
+       cascade-bridge coverage <adapter-dir>
        cascade-bridge library <calls file> <results directory>
 
 --finding-rows writes the findings --findings writes as the rows a conversion test names as its expected findings: one sorted line each, the count column only where a finding carries a count.
 --owed lists each occurrence of a path the accounting says is carried, or whose gap the adapter reports, that a conversion owes and neither writes nor reports, one per line: after test's entries, every one an entry failed for; in place of convert's graph, the document's.
-survey converts nothing: it lifts each file directly in <folder> and reads each path of its records against the adapter's accounting, then prints the paths no entry covers, the paths whose entry says no Cascade term carries them, and the paths whose entry says they are left out on purpose, ranked by the documents that hold each, and lists each file it could not read. A path is a place: one written in a bare record and in an envelope's content member is one row, saying the forms it was written in. --tsv writes every place it saw to <file>, the forms as its last column; --kind keeps one record kind; --under keeps a place and the places below it; --envelope reads every document in that envelope. It exits 0 once the adapter was read, and 2 where it was not, an empty folder included.`;
+survey converts nothing: it lifts each file directly in <folder> and reads each path of its records against the adapter's accounting, then prints the paths no entry covers, the paths whose entry says no Cascade term carries them, and the paths whose entry says they are left out on purpose, ranked by the documents that hold each, and lists each file it could not read. A path is a place: one written in a bare record and in an envelope's content member is one row, saying the forms it was written in. --tsv writes every place it saw to <file>, the forms as its last column; --kind keeps one record kind; --under keeps a place and the places below it; --envelope reads every document in that envelope. It exits 0 once the adapter was read, and 2 where it was not, an empty folder included.
+coverage converts nothing and reads no document: it prints as TSV what the adapter's list of carried fields does not cover of its source schema, ?list being not-carried (a field of a type the list names that no line carries, one row for a field with fields of its own), type-not-named (a type a node can state that the list has no line of) or not-in-schema (a line the schema does not define).`;
 
 // What a survey leaves unloaded: it lifts and reads the accounting, and checks and maps nothing.
 const SURVEY_SKIPS = ["schema", "shapes", "findings"];
@@ -91,6 +93,10 @@ function parse(argv) {
       else return undefined;
     }
     return parsed;
+  }
+  if (command === "coverage") {
+    const parsed = { command, directory: next() };
+    return rest.length === 0 ? parsed : undefined;
   }
   if (command === "library") {
     const parsed = { command, calls: next(), results: next() };
@@ -309,6 +315,22 @@ function runSurvey(parsed) {
   }
 }
 
+function runCoverage(parsed) {
+  const [inputs] = opened(parsed.directory, undefined);
+  inputs.adapter.withEveryFile();
+  const adapter = complete(inputs, (named, vocabulary) => Adapter.load(named, vocabulary));
+  try {
+    let said = "?list\t?place\t?schemaType\t?fieldsBelow\n";
+    for (const row of adapter.coverage()) {
+      said += `${row.list}\t${row.place}\t${row.schemaType ?? ""}\t${row.fieldsBelow ?? ""}\n`;
+    }
+    process.stdout.write(said);
+    return 0;
+  } finally {
+    adapter.free();
+  }
+}
+
 function runConvert(parsed) {
   const [inputs, description] = opened(parsed.directory, parsed.vocabularies);
   inputs.adapter.withEveryFile();
@@ -420,7 +442,9 @@ if (parsed === undefined) {
           ? runLibrary(parsed)
           : parsed.command === "survey"
             ? runSurvey(parsed)
-            : runConvert(parsed);
+            : parsed.command === "coverage"
+              ? runCoverage(parsed)
+              : runConvert(parsed);
   } catch (error) {
     process.stderr.write(`cascade-bridge: ${said(error)}\n`);
     process.exitCode = 2;

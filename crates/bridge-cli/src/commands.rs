@@ -12,12 +12,14 @@ const USAGE: &str = "usage: cascade-bridge test <adapter-dir> [--vocabularies <d
        cascade-bridge convert <adapter-dir> <document> [--envelope <iri>] [--facts <file>] [--vocabularies <directory>] [--out <file>] [--findings <file>] [--finding-rows <file>] [--format turtle|ntriples] [--executor compiled|spareval|both] [--memory-budget-mib <1-3072>] [--time-budget-seconds <n>] [--profile] [--skip schema|shapes|findings] [--owed]
        cascade-bridge explain <adapter-dir> [--vocabularies <directory>]
        cascade-bridge survey <adapter-dir> <folder> [--envelope <iri>] [--tsv <file>] [--kind <kind>] [--under <path>]
+       cascade-bridge coverage <adapter-dir>
        cascade-bridge library <calls file> <results directory>
 
 --skip is for measuring only: the run leaves out the source schema check, the output shapes check or the findings queries, and its conversion is not a validated one.
 --finding-rows writes the findings --findings writes as the rows a conversion test names as its expected findings: one sorted line each, the count column only where a finding carries a count.
 --owed lists each occurrence of a path the accounting says is carried, or whose gap the adapter reports, that a conversion owes and neither writes nor reports, one per line: after test's entries, every one an entry failed for; in place of convert's graph, the document's.
-survey converts nothing: it lifts each file directly in <folder> and reads each path of its records against the adapter's accounting, then prints the paths no entry covers, the paths whose entry says no Cascade term carries them, and the paths whose entry says they are left out on purpose, ranked by the documents that hold each, and lists each file it could not read. A path is a place: one written in a bare record and in an envelope's content member is one row, saying the forms it was written in. --tsv writes every place it saw to <file>, the forms as its last column; --kind keeps one record kind; --under keeps a place and the places below it; --envelope reads every document in that envelope. It exits 0 once the adapter was read, and 2 where it was not, an empty folder included.";
+survey converts nothing: it lifts each file directly in <folder> and reads each path of its records against the adapter's accounting, then prints the paths no entry covers, the paths whose entry says no Cascade term carries them, and the paths whose entry says they are left out on purpose, ranked by the documents that hold each, and lists each file it could not read. A path is a place: one written in a bare record and in an envelope's content member is one row, saying the forms it was written in. --tsv writes every place it saw to <file>, the forms as its last column; --kind keeps one record kind; --under keeps a place and the places below it; --envelope reads every document in that envelope. It exits 0 once the adapter was read, and 2 where it was not, an empty folder included.
+coverage converts nothing and reads no document: it prints as TSV what the adapter's list of carried fields does not cover of its source schema, ?list being not-carried (a field of a type the list names that no line carries, one row for a field with fields of its own), type-not-named (a type a node can state that the list has no line of) or not-in-schema (a line the schema does not define).";
 
 fn memory_budget(mebibytes: &str) -> Option<usize> {
     Budgets::memory_mib(mebibytes.parse().ok()?)
@@ -91,6 +93,7 @@ enum Command {
     Convert(Convert),
     Explain(Explain),
     Survey(Surveying),
+    Coverage { directory: String },
     Library { calls: String, results: String },
 }
 
@@ -201,6 +204,12 @@ fn parse(argv: impl IntoIterator<Item = String>) -> Option<Command> {
             }
             Some(Command::Survey(arguments))
         }
+        "coverage" => {
+            let command = Command::Coverage {
+                directory: argv.next()?,
+            };
+            argv.next().is_none().then_some(command)
+        }
         "library" => {
             let command = Command::Library {
                 calls: argv.next()?,
@@ -224,6 +233,7 @@ pub fn run(argv: impl IntoIterator<Item = String>) -> u8 {
         Command::Convert(arguments) => convert(&arguments),
         Command::Explain(arguments) => explain(&arguments),
         Command::Survey(arguments) => survey(&arguments),
+        Command::Coverage { directory } => coverage(&directory),
         Command::Library { calls, results } => crate::library::run(&calls, &results),
     };
     ran.unwrap_or_else(|reason| {
@@ -484,6 +494,26 @@ fn survey(arguments: &Surveying) -> Result<u8, String> {
     );
     if let Some(path) = &arguments.tsv {
         let _ = writeln!(said, "TSV      {path}");
+    }
+    out(said.as_bytes())?;
+    Ok(0)
+}
+
+fn coverage(directory: &str) -> Result<u8, String> {
+    let (mut inputs, _) = opened(directory, None)?;
+    inputs.adapter = inputs.adapter.with_every_file()?;
+    let loaded = inputs.complete(load)?;
+    let rows = loaded.coverage().map_err(|e| e.to_string())?;
+    let mut said = String::from("?list\t?place\t?schemaType\t?fieldsBelow\n");
+    for row in rows {
+        let _ = writeln!(
+            said,
+            "{}\t{}\t{}\t{}",
+            row.list.name(),
+            row.place,
+            row.schema_type.unwrap_or_default(),
+            row.fields_below.map(|n| n.to_string()).unwrap_or_default()
+        );
     }
     out(said.as_bytes())?;
     Ok(0)

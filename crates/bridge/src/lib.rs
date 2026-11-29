@@ -6,6 +6,7 @@
 mod accounting;
 mod annotation;
 mod budget;
+mod carried;
 mod compiled;
 mod decode;
 mod earl;
@@ -33,6 +34,7 @@ mod vocabulary;
 mod xpath;
 
 pub use budget::{Budgets, Counted};
+pub use carried::{CoverageList, CoverageRow};
 pub use error::{Error, ErrorKind, Map, Result};
 pub use library::{
     describe, load, load_skipping, test, Conversion, ConvertOptions, Description, Document,

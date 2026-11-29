@@ -54,6 +54,80 @@ pub fn a_folder_of_three_documents() -> TempDir {
     folder
 }
 
+const LISTING_CRATE: &str = r#"{
+  "@context": [
+    "https://w3id.org/ro/crate/1.2/context",
+    {
+      "bridge": "https://ns.cascadeprotocol.org/bridge/v1-draft#",
+      "bridge:sourceMediaType": "bridge:sourceMediaType",
+      "bridge:sourceSchema": "bridge:sourceSchema",
+      "bridge:mapping": "bridge:mapping",
+      "bridge:carriedFields": "bridge:carriedFields",
+      "bridge:pathOfTypeIdBelowNode": "bridge:pathOfTypeIdBelowNode"
+    }
+  ],
+  "@graph": [
+    {"@id": "ro-crate-metadata.json", "@type": "CreativeWork", "about": {"@id": "./"}},
+    {
+      "@id": "./",
+      "@type": ["Dataset", "bridge:Adapter"],
+      "bridge:sourceMediaType": "application/fhir+json",
+      "bridge:sourceSchema": {"@id": "schema.json"},
+      "bridge:mapping": [{"@id": "mapping.rq"}],
+      "bridge:carriedFields": {"@id": "carried.txt"},
+      "bridge:pathOfTypeIdBelowNode": ["*/resourceType", "Extension/url"]
+    }
+  ]
+}"#;
+
+const LISTING_SCHEMA: &str = r##"{
+  "$schema": "http://json-schema.org/draft-06/schema#",
+  "oneOf": [{"$ref": "#/definitions/AllergyIntolerance"}, {"$ref": "#/definitions/Encounter"}],
+  "definitions": {
+    "AllergyIntolerance": {"properties": {
+      "resourceType": {"const": "AllergyIntolerance"},
+      "onsetString": {"type": "string"},
+      "code": {"$ref": "#/definitions/CodeableConcept"},
+      "substance": {"$ref": "#/definitions/CodeableConcept"},
+      "note": {"type": "array", "items": {"$ref": "#/definitions/Annotation"}},
+      "extension": {"type": "array", "items": {"$ref": "#/definitions/Extension"}}
+    }},
+    "CodeableConcept": {"properties": {
+      "text": {"type": "string"},
+      "coding": {"type": "array", "items": {"$ref": "#/definitions/Coding"}}
+    }},
+    "Coding": {"properties": {"code": {"type": "string"}}},
+    "Annotation": {"properties": {"text": {"type": "string"}, "time": {"type": "string"}}},
+    "Encounter": {"properties": {"resourceType": {"const": "Encounter"}}},
+    "Extension": {"properties": {"url": {"type": "string"}, "valueString": {"type": "string"}}}
+  }
+}"##;
+
+/// An adapter whose list of carried fields leaves out a field, a whole structure, a field of a
+/// data type it names and a type a node can state, and names a field its schema does not define.
+pub fn an_adapter_with_a_list(to: &Path) {
+    for (name, text) in [
+        ("ro-crate-metadata.json", LISTING_CRATE),
+        ("schema.json", LISTING_SCHEMA),
+        ("mapping.rq", "CONSTRUCT {} WHERE {}\n"),
+        (
+            "carried.txt",
+            "AllergyIntolerance/code/**\nAllergyIntolerance/note\nAnnotation/text\nAllergyIntolerance/reaction\n",
+        ),
+    ] {
+        std::fs::write(to.join(name), text).expect("a file of the adapter");
+    }
+}
+
+/// What `coverage` prints of `an_adapter_with_a_list`.
+pub const COVERAGE_OF_AN_ADAPTER_WITH_A_LIST: &str = "?list\t?place\t?schemaType\t?fieldsBelow
+not-carried\tAllergyIntolerance/onsetString\tstring\t
+not-carried\tAllergyIntolerance/substance\tCodeableConcept\t2
+not-carried\tAnnotation/time\tstring\t
+type-not-named\tEncounter\tEncounter\t1
+not-in-schema\tAllergyIntolerance/reaction\t\t
+";
+
 /// The tiny adapter copied to `to` with the accounting struck out of its crate.
 pub fn tiny_without_accounting(to: &Path) {
     copied_to(&tiny(), to);

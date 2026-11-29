@@ -5,9 +5,9 @@ mod common;
 use cascade_bridge::oxrdf::Quad;
 use cascade_bridge::oxrdfio::RdfFormat;
 use common::{
-    a_folder_of_three_documents, canonical, canonical_lines, copied_to, map_of, names, outcomes,
-    owing_a_title, read_at_its_own_iri, results, scratch, tiny, tiny_without_accounting,
-    vocabularies, BASE, MAX_LENGTH,
+    a_folder_of_three_documents, an_adapter_with_a_list, canonical, canonical_lines, copied_to,
+    map_of, names, outcomes, owing_a_title, read_at_its_own_iri, results, scratch, tiny,
+    tiny_without_accounting, vocabularies, BASE, COVERAGE_OF_AN_ADAPTER_WITH_A_LIST, MAX_LENGTH,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -600,6 +600,31 @@ mod running_the_commands_on_node {
             let on_native = native(&arguments);
             assert_eq!(on_native.status.code(), Some(0));
             assert_eq!(node(&arguments).stdout, on_native.stdout);
+        }
+    }
+
+    /// given an adapter with a list of carried fields
+    mod given_an_adapter_with_a_list_of_carried_fields {
+        use super::*;
+
+        #[test]
+        fn prints_what_the_list_does_not_cover_as_the_native_command_does() {
+            let adapter = scratch();
+            an_adapter_with_a_list(adapter.path());
+            let adapter = adapter.path().to_string_lossy().into_owned();
+            for run in [native, node] {
+                let output = run(&["coverage", &adapter]);
+                assert_eq!(
+                    output.status.code(),
+                    Some(0),
+                    "{}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                assert_eq!(
+                    String::from_utf8_lossy(&output.stdout),
+                    COVERAGE_OF_AN_ADAPTER_WITH_A_LIST
+                );
+            }
         }
     }
 

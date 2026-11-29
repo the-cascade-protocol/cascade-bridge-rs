@@ -748,6 +748,15 @@ fn within(count: usize, bound: Option<f64>, holds: impl Fn(f64, f64) -> bool) ->
 }
 
 impl JsonSchema {
+    /// The IRI the schema was named by, and the document it names.
+    pub(crate) fn named(&self) -> (&str, Option<&Node>) {
+        let document = self
+            .documents
+            .get(without_fragment(&self.root))
+            .map(|(_, document)| document);
+        (&self.root, document)
+    }
+
     fn remembered(&self, base: &str, reference: &str) -> Option<(&str, &Node)> {
         let located = self.located.borrow();
         let located = located.get(base)?.get(reference)?;
@@ -787,6 +796,10 @@ impl Schema for JsonSchema {
                 within: (!failure.at.is_empty()).then(|| json::pointer(&failure.at)),
             })
             .collect())
+    }
+
+    fn json(&self) -> Option<&JsonSchema> {
+        Some(self)
     }
 }
 
