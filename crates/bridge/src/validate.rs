@@ -18,6 +18,10 @@ pub(crate) trait Schema: Send {
     fn json(&self) -> Option<&json_schema::JsonSchema> {
         None
     }
+
+    fn xml(&self) -> Option<&xsd::Xsd> {
+        None
+    }
 }
 
 pub(crate) struct SchemaFinding {

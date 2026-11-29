@@ -109,7 +109,7 @@ export interface Conversion {
   findings?: Uint8Array;
   /** The rows of those findings, as UTF-8 text, where `ConvertOptions.findingRows` asked for them and the findings were asked for. */
   findingRows?: Uint8Array;
-  /** Each place of the document the adapter's list of carried fields does not carry, sorted by place, where `ConvertOptions.notCarried` asked and the adapter names a list and reads JSON; absent otherwise. */
+  /** Each place of the document the adapter's list of carried fields does not carry, sorted by place, where `ConvertOptions.notCarried` asked and the adapter names a list and has a JSON Schema or an XML Schema; absent otherwise. */
   notCarried?: NotCarriedRow[];
   records: number;
   triples: number;
@@ -169,7 +169,7 @@ export interface NotCarriedRow {
   place: string;
   /** The nodes at the place over the whole document. */
   count: number;
-  /** The JSON Pointer of the first of them. */
+  /** The address of the first of them: a JSON Pointer, or an XPath for XML. */
   first: string;
 }
 
