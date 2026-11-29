@@ -134,8 +134,9 @@ export function reportedWithoutRecord(document, { at = "", envelope, facts } = {
 function notesAt(conversion, at) {
   const notes = {};
   for (const row of new TextDecoder().decode(conversion.findingRows).split("\n").slice(1)) {
-    const [body, of, place, value] = row.replace(/\r$/, "").split("\t").map((cell) => (cell ? term(cell) : undefined));
+    const [body, of, place, text] = row.replace(/\r$/, "").split("\t").map((cell) => (cell ? term(cell) : undefined));
     if (body === undefined) continue;
+    const value = text !== undefined && isXmlPlace(text) ? plain(text) : text;
     if (isXmlPlace(of ?? "") && (at === of || at.startsWith(`${of}/`))) {
       const whole = plain(place === undefined ? of : `${of}/${place}`);
       const record = plain(at);
@@ -319,6 +320,13 @@ function evaluate(context, steps) {
   return context;
 }
 
+// A copy of the XML text `document` with `xml` put at the end of the one element `path` selects.
+export function add(document, path, xml) {
+  const found = evaluate([parseXml(document)], parsePath(path));
+  if (found.length !== 1) throw new Error(`${path} selects ${found.length} places in the document; name one`);
+  return insert(document, found[0], xml);
+}
+
 function changeXml(text, path, value) {
   const document = parseXml(text);
   const found = evaluate([document], parsePath(path));
@@ -363,7 +371,8 @@ function make(text, document, path, value) {
   missing.forEach((step, index) => {
     const position = step.predicates.find((p) => p.position !== undefined)?.position;
     const next = index === 0 ? parent.children.filter((child) => child.name === step.test).length + 1 : 1;
-    if (step.predicates.some((p) => p.position === undefined) || step.test === "*" || (position ?? next) !== next) cannot(step, position);
+    const unplaced = step.predicates.some((p) => p.position === undefined) || step.axis === "descendant";
+    if (unplaced || step.test === "*" || (position ?? next) !== next) cannot(step, position);
   });
   if (attribute && (attribute.test === "@*" || attribute.predicates.length || parent.openEnd === undefined)) cannot(attribute);
   const named = attribute && ` ${attribute.test.slice(1)}="${escapeAttribute(value, '"')}"`;
