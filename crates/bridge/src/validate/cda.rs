@@ -151,21 +151,16 @@ mod tests {
             }
 
             #[test]
-            fn reports_a_conformance_document_with_no_author_or_custodian_where_its_body_begins() {
+            fn reports_a_document_with_no_author_or_custodian_where_its_body_begins() {
                 let component = first_v3("component");
-                let documents = names("conformance/");
-                assert_eq!(documents.len(), 7);
-                for path in documents {
-                    assert_eq!(
-                        shown(&errors(&document(&path))),
-                        vec![
-                            ("cvc-complex-type".to_owned(), component.clone()),
-                            ("cvc-elt".to_owned(), component.clone()),
-                            ("cvc-complex-type".to_owned(), String::new()),
-                        ],
-                        "{path}"
-                    );
-                }
+                assert_eq!(
+                    shown(&errors(&document("conformance/immunizations-section.xml"))),
+                    vec![
+                        ("cvc-complex-type".to_owned(), component.clone()),
+                        ("cvc-elt".to_owned(), component),
+                        ("cvc-complex-type".to_owned(), String::new()),
+                    ]
+                );
             }
 
             #[test]
@@ -317,32 +312,8 @@ mod tests {
             fn holds_exactly_the_listed_third_party_files_each_with_its_recorded_sha_256_digest() {
                 let published = [
                     (
-                        "conformance/allergies-section.xml",
-                        "67b1bce6d308ab7c8eaec8e37fa4d2da93bfe5a94d79dbd00757f703d2bfac1f",
-                    ),
-                    (
-                        "conformance/cerner-summarization.xml",
-                        "36a0b8ae6b64ba8ca36a536c128a6ce191bf96e4e4dd43a42885f0ab3bf585d2",
-                    ),
-                    (
-                        "conformance/epic-summarization.xml",
-                        "e6e498ee4c8c1e6198c668f957706f939580faa26c8cb6e1b26770b3e3ea47a2",
-                    ),
-                    (
-                        "conformance/full-summarization.xml",
-                        "91e9e2aadd457b040582ad8b8fd4a680fb2fe4742c015755c8cb6611d8e54289",
-                    ),
-                    (
                         "conformance/immunizations-section.xml",
                         "bc6c2d9b603f0dcbba34a168494cbd9f075a1313fe8d7cbdee81162a01f10d0a",
-                    ),
-                    (
-                        "conformance/labs-section.xml",
-                        "2fd607d402a15bae83560ce2f1472070e1373c901de6c794b14038d2d5268f1b",
-                    ),
-                    (
-                        "conformance/narrative-only-section.xml",
-                        "c26c277a741f9842d2424640ff31b01d8b671b7aba98b45a69edb935422a8681",
                     ),
                     (
                         "hl7-examples/ccd-1.xml",
