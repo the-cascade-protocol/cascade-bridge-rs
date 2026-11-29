@@ -28,21 +28,20 @@ const document: Document = {
 
 const loaded: Adapter = Adapter.load(adapter, vocabulary);
 const accepted: boolean = loaded.accepts(document);
-const conversion: Conversion = loaded.convert(document, { findings: true, census: true });
+const conversion: Conversion = loaded.convert(document, { findings: true });
 const graph: Uint8Array = conversion.graph;
 const findings: Uint8Array | undefined = conversion.findings;
 const notCarried: NotCarriedRow[] | undefined = loaded.convert(document, { notCarried: true })
   .notCarried;
-const owed: string[] = loaded.unmet(document, { executor: "compiled" });
 const uncovered: CoverageRow[] = loaded.coverage();
 const survey: Survey = new Survey();
-loaded.checkSurvey(document.envelope);
+loaded.checkSurvey();
 loaded.survey(survey, "catalog.xml", document);
 survey.notRead("notes.txt", "a symbolic link, which is not read");
-const surveyed: SurveyReport = survey.report({ kind: "Observation", under: "/resource" });
+const surveyed: SurveyReport = survey.report();
 survey.free();
 loaded.free();
-void [accepted, graph, findings, notCarried, owed, uncovered, surveyed.text, surveyed.tsv];
+void [accepted, graph, findings, notCarried, uncovered, surveyed.notRead, surveyed.tsv];
 
 const measured: Adapter = Adapter.loadForMeasurement(adapter, vocabulary, ["findings", "shapes"]);
 const loading: StageTime[] = measured.loadStages();
@@ -54,8 +53,7 @@ void [loading, skippedForMeasurement, stages];
 
 const report: TestReport = test(adapter, vocabulary);
 const earl: Uint8Array = report.earl;
-const unmet: string[][] = report.entries.map((entry) => entry.unmet);
-void [earl, unmet];
+void [earl];
 
 try {
   Adapter.load(adapter);

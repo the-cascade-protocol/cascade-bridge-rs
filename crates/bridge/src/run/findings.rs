@@ -1,9 +1,6 @@
-// Every adapter here has its accounting struck out: what a findings query says is what
-// this file is about.
+// What a findings query says is what this file is about.
 
-use crate::fixtures::{
-    address, annotations, one, refused, tiny, unaccounted, Variant, OA, RDF_VALUE, SH,
-};
+use crate::fixtures::{address, annotations, one, refused, tiny, Variant, OA, RDF_VALUE, SH};
 use crate::load::load_adapter;
 use crate::resolver::Resolver;
 use crate::run::{convert, prepare, Conversion, Source};
@@ -13,7 +10,7 @@ use std::collections::BTreeSet;
 const NOTE_QUERY: &str = "mapping/item-note-findings.rq";
 
 fn findings_for(input: &str) -> Vec<Quad> {
-    findings_through(&unaccounted(), input)
+    findings_through(&Variant::of(tiny()), input)
 }
 
 fn findings_through(resolver: &dyn Resolver, input: &str) -> Vec<Quad> {
@@ -36,11 +33,11 @@ fn conversion(resolver: &dyn Resolver, input: &str) -> crate::Result<Conversion>
     )
 }
 
-/// The tiny adapter, its accounting struck, with its note query rewritten.
+/// The tiny adapter with its note query rewritten.
 fn rewritten(replacements: &[(&str, &str)]) -> Variant {
     replacements
         .iter()
-        .fold(unaccounted(), |variant, (from, to)| {
+        .fold(Variant::of(tiny()), |variant, (from, to)| {
             variant.replacing(NOTE_QUERY, from, *to)
         })
 }

@@ -1,5 +1,3 @@
-use crate::accounting::{same_place, Unmet};
-use crate::annotation;
 use crate::budget::Budgets;
 use crate::compiled::Executor;
 use crate::error::{Error, ErrorKind, Explained, Result};
@@ -8,22 +6,22 @@ use crate::load::{
     as_subject, list, objects, one, parse_into, subject, term_value, values, Adapter,
 };
 use crate::query::{Fallback, Profile};
-use crate::rdf::{canonical_lines, canonical_parts};
+use crate::rdf::canonical_lines;
 use crate::records::Supplied;
 use crate::resolver::Resolver;
 use crate::run::{convert_with, prepare, Asked, Conversion, Prepared, Source};
+use crate::syntax::Respelling;
 use crate::terms::{
-    BRIDGE_ARRIVED_AS, BRIDGE_CONVERSION, BRIDGE_CONVERSION_WRITES_WHAT_THE_ACCOUNTING_CARRIES,
-    BRIDGE_DATASET, BRIDGE_ENVELOPE, BRIDGE_EXPECTED_FINDINGS, BRIDGE_EXPECTED_FINDING_ROWS,
-    BRIDGE_EXPECTED_GRAPH, BRIDGE_FACTS, BRIDGE_FINDINGS_ARE_WHAT_THE_TEST_NAMES,
-    BRIDGE_IDENTITY_RELATION_TEST, BRIDGE_INPUT, BRIDGE_INPUT_ONLY, BRIDGE_ISOMORPHIC,
-    BRIDGE_SAME_RECORD, BRIDGE_SELECTOR, BRIDGE_SPARQL_1_1, BRIDGE_TESTS_UNACCOUNTED_SOURCE_PATH,
+    BRIDGE_ARRIVED_AS, BRIDGE_CONVERSION, BRIDGE_DATASET, BRIDGE_ENVELOPE,
+    BRIDGE_EXPECTED_FINDING_ROWS, BRIDGE_EXPECTED_GRAPH, BRIDGE_FACTS,
+    BRIDGE_FINDINGS_ARE_WHAT_THE_TEST_NAMES, BRIDGE_IDENTITY_RELATION_TEST, BRIDGE_INPUT,
+    BRIDGE_INPUT_ONLY, BRIDGE_ISOMORPHIC, BRIDGE_SAME_RECORD, BRIDGE_SELECTOR, BRIDGE_SPARQL_1_1,
     MF_ACTION, MF_ENTRIES, MF_NAME, MF_RESULT, OA_HAS_SELECTOR, PROV_AGENT, PROV_HAD_PLAN,
     PROV_QUALIFIED_ASSOCIATION, PROV_SPECIALIZATION_OF, RDF_TYPE, RDF_VALUE,
 };
 use oxigraph::model::{Graph, NamedOrBlankNode, Quad, Term};
 use oxrdfio::{RdfFormat, RdfParser};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::time::Duration;
 mod standing;
 // std's clock panics on wasm32-unknown-unknown, where this one asks the host.
@@ -57,7 +55,6 @@ pub(crate) struct EntryResult {
     pub(crate) name: String,
     pub(crate) outcome: Outcome,
     pub(crate) description: String,
-    pub(crate) unmet: Vec<String>,
     pub(crate) notes_failed: bool,
     pub(crate) elapsed: Duration,
 }
@@ -69,9 +66,8 @@ pub(crate) struct RunOptions {
     pub(crate) budgets: Budgets,
 }
 
-/// The widths a description cuts a graph's line and a finding at.
+/// The width a description cuts a graph's line at.
 const LINE: usize = 160;
-const FINDING: usize = 1200;
 
 fn sample<'a>(lines: impl IntoIterator<Item = &'a String>, n: usize, width: usize) -> String {
     lines
@@ -86,24 +82,6 @@ fn sample<'a>(lines: impl IntoIterator<Item = &'a String>, n: usize, width: usiz
         })
         .collect::<Vec<_>>()
         .join("; ")
-}
-
-fn beyond(these: &[String], those: &[String]) -> Vec<String> {
-    let mut spare: HashMap<&str, usize> = HashMap::new();
-    for one in those {
-        *spare.entry(one.as_str()).or_default() += 1;
-    }
-    these
-        .iter()
-        .filter(|one| match spare.get_mut(one.as_str()) {
-            Some(count) if *count > 0 => {
-                *count -= 1;
-                false
-            }
-            _ => true,
-        })
-        .cloned()
-        .collect()
 }
 
 fn without_the_release(quads: Vec<Quad>) -> Vec<Quad> {
@@ -183,13 +161,11 @@ impl Entry<'_> {
 
     /// The one record a conversion names: of the version whose arrival stood at the node
     /// its bridge:selector selects, however each is spelled, or, where it names none, of the
-    /// one version arriving at all; and what the conversion owed by the accounting and did
-    /// not meet.
-    fn record_named(&self, conversion: &NamedOrBlankNode) -> Result<(String, Vec<Unmet>)> {
+    /// one version arriving at all.
+    fn record_named(&self, conversion: &NamedOrBlankNode) -> Result<String> {
         let graph = self.graph;
         let selector = one(graph, conversion, BRIDGE_SELECTOR)?;
         let (run, bytes) = self.converted(Some(conversion))?;
-        let unmet = run.unmet.clone();
         let source = self.setup.syntax.decode(&bytes)?;
         let spelling = self.setup.syntax.respelling(&source);
         let objects_of = |subject: &NamedOrBlankNode, predicate: &str| -> Vec<Term> {
@@ -224,7 +200,7 @@ impl Entry<'_> {
             .flat_map(|version| said(&version, PROV_SPECIALIZATION_OF))
             .collect();
         match (records.len(), records.first()) {
-            (1, Some(record)) => Ok((record.clone(), unmet)),
+            (1, Some(record)) => Ok(record.clone()),
             (named, _) => Err(Error::adapter(format!(
                 "a conversion{} names {named} record(s); each conversion of an identity relation test names one",
                 selector.map_or_else(String::new, |at| format!(" at {at}"))
@@ -294,60 +270,6 @@ impl Entry<'_> {
         })
     }
 
-    /// Whether the findings are the Turtle notes the test names, and what that says.
-    fn notes_compared(
-        &self,
-        iri: &str,
-        bytes: &[u8],
-        produced: Vec<Quad>,
-        annotations: usize,
-    ) -> Result<(bool, String)> {
-        let want = graph_at(&self.resolver.read(iri)?, iri)?;
-        let wanted = annotation::annotations(&want);
-        // Two addresses that select one node are one address.
-        let source = self.setup.syntax.decode(bytes)?;
-        let spelled = self.setup.syntax.respelling(&source);
-        let want = spelled.respelled(want);
-        let got = spelled.respelled(produced);
-        let missed: Vec<String> = want
-            .missed
-            .iter()
-            .map(|said| format!("expected {said}"))
-            .chain(got.missed.iter().map(|said| format!("produced {said}")))
-            .collect();
-        if !missed.is_empty() {
-            return Ok((
-                false,
-                format!(
-                    "findings not compared: {} address(es) select other than one node of bridge:input, which is what a finding is about ({})",
-                    missed.len(),
-                    sample(&missed, 4, LINE)
-                ),
-            ));
-        }
-        let want = canonical_parts(want.findings)?;
-        let got = canonical_parts(got.findings)?;
-        let missing = beyond(&want, &got);
-        let extra = beyond(&got, &want);
-        Ok(if missing.is_empty() && extra.is_empty() {
-            (
-                true,
-                format!("findings isomorphic ({wanted} annotation(s))"),
-            )
-        } else {
-            (
-                false,
-                format!(
-                    "findings differ: {annotations} annotation(s) produced, {wanted} expected; {} finding(s) missing, {} extra (missing: {}; extra: {})",
-                    missing.len(),
-                    extra.len(),
-                    sample(&missing, 1, FINDING),
-                    sample(&extra, 1, FINDING)
-                ),
-            )
-        })
-    }
-
     fn related(&self, action: Option<&NamedOrBlankNode>) -> Result<Judged> {
         let graph = self.graph;
         let conversions: Vec<NamedOrBlankNode> = action
@@ -381,10 +303,8 @@ impl Entry<'_> {
                 ))
             }
         };
-        let ((first, mut unmet), (second, more)) =
-            (self.record_named(first)?, self.record_named(second)?);
-        unmet.extend(more);
-        let outcome = if (first == second) == same && unmet.is_empty() {
+        let (first, second) = (self.record_named(first)?, self.record_named(second)?);
+        let outcome = if (first == second) == same {
             Outcome::Passed
         } else {
             Outcome::Failed
@@ -392,11 +312,9 @@ impl Entry<'_> {
         Ok(Judged {
             outcome,
             description: format!(
-                "the conversions name {first} and {second}, which must be {}{}",
-                if same { "one record" } else { "two records" },
-                not_met(&unmet)
+                "the conversions name {first} and {second}, which must be {}",
+                if same { "one record" } else { "two records" }
             ),
-            unmet: unmet.iter().map(ToString::to_string).collect(),
             notes_failed: false,
         })
     }
@@ -415,23 +333,16 @@ impl Entry<'_> {
         } else {
             ""
         };
-        let not_met = not_met(&run.unmet);
-        let unmet: Vec<String> = run.unmet.iter().map(ToString::to_string).collect();
 
         if type_iri == BRIDGE_INPUT_ONLY {
             return Ok(Judged {
-                outcome: if unmet.is_empty() {
-                    Outcome::CantTell
-                } else {
-                    Outcome::Failed
-                },
+                outcome: Outcome::CantTell,
                 description: format!(
-                    "input-only: {} unit(s), {} triples and {} finding(s) recorded, not judged (bridge:InputOnlyTest){not_met}{detect}",
+                    "input-only: {} unit(s), {} triples and {} finding(s) recorded, not judged (bridge:InputOnlyTest){detect}",
                     run.units,
                     run.triples(),
                     run.annotations()
                 ),
-                unmet,
                 notes_failed: false,
             });
         }
@@ -444,7 +355,6 @@ impl Entry<'_> {
             .map(|r| one(graph, r, BRIDGE_EXPECTED_GRAPH))
             .transpose()?
             .flatten();
-        let annotations = run.annotations();
         let (graph_ok, graph_text) = match graph_iri {
             None => (
                 true,
@@ -472,39 +382,16 @@ impl Entry<'_> {
             }
         };
 
-        let findings_iri = result
-            .as_ref()
-            .map(|r| one(graph, r, BRIDGE_EXPECTED_FINDINGS))
-            .transpose()?
-            .flatten();
         let rows_iri = result
             .as_ref()
             .map(|r| one(graph, r, BRIDGE_EXPECTED_FINDING_ROWS))
             .transpose()?
             .flatten();
-        if findings_iri.is_some() && rows_iri.is_some() {
-            return Err(Error::adapter(
-                "the entry's result names both bridge:expectedFindings and bridge:expectedFindingRows; a conversion test names at most one",
-            ));
-        }
-        let named_paths: BTreeSet<String> =
-            values(graph, &self.node, BRIDGE_TESTS_UNACCOUNTED_SOURCE_PATH)?
-                .into_iter()
-                .collect();
-        let problems = standing::problems(
-            &finding_rows::read(&run.findings),
-            &named_paths,
-            findings_iri.is_some() || rows_iri.is_some(),
-        );
+        let problems = standing::problems(&finding_rows::read(&run.findings), rows_iri.is_some());
         let mut findings_ok = true;
         let mut findings_text =
-            "findings not compared: the entry names no bridge:expectedFindingRows or bridge:expectedFindings"
-                .to_owned();
-        let compared = match (rows_iri, findings_iri) {
-            (Some(iri), _) => Some(self.rows_compared(&iri, &bytes, run.findings)),
-            (None, Some(iri)) => Some(self.notes_compared(&iri, &bytes, run.findings, annotations)),
-            (None, None) => None,
-        };
+            "findings not compared: the entry names no bridge:expectedFindingRows".to_owned();
+        let compared = rows_iri.map(|iri| self.rows_compared(&iri, &bytes, run.findings));
         // Notes that cannot be read are not what the conversion writes: the same check as a mismatch.
         match compared {
             Some(Err(e)) if is_missing(&e) => return Err(e),
@@ -513,7 +400,7 @@ impl Entry<'_> {
             None => {}
         }
 
-        let outcome = if graph_ok && findings_ok && problems.is_empty() && unmet.is_empty() {
+        let outcome = if graph_ok && findings_ok && problems.is_empty() {
             Outcome::Passed
         } else {
             Outcome::Failed
@@ -521,8 +408,7 @@ impl Entry<'_> {
         let standing = standing_said(&problems);
         Ok(Judged {
             outcome,
-            description: format!("{graph_text}; {findings_text}{standing}{not_met}{detect}"),
-            unmet,
+            description: format!("{graph_text}; {findings_text}{standing}{detect}"),
             notes_failed: !findings_ok || !problems.is_empty(),
         })
     }
@@ -532,8 +418,6 @@ impl Entry<'_> {
 struct Judged {
     outcome: Outcome,
     description: String,
-    /// Each occurrence the accounting says is carried that its conversions owed and did not meet.
-    unmet: Vec<String>,
     /// The findings are other than the notes its test names, those notes cannot be read, or a
     /// problem stands whatever they compare.
     notes_failed: bool,
@@ -543,9 +427,6 @@ impl EntryResult {
     /// Each check that failed the entry.
     pub(crate) fn failed_checks(&self) -> Vec<&'static str> {
         let mut checks = Vec::new();
-        if !self.unmet.is_empty() {
-            checks.push(BRIDGE_CONVERSION_WRITES_WHAT_THE_ACCOUNTING_CARRIES);
-        }
         if self.notes_failed {
             checks.push(BRIDGE_FINDINGS_ARE_WHAT_THE_TEST_NAMES);
         }
@@ -553,35 +434,42 @@ impl EntryResult {
     }
 }
 
-/// What the accounting says is carried and a conversion owed and did not meet, and each
-/// record selector that placed no record so that it could not be told, as an entry's
-/// description says it: the first few of each whole, then how many more `--owed` lists;
-/// nothing where all was met.
-fn not_met(unmet: &[Unmet]) -> String {
-    const SAID: usize = 3;
-    let (unplaced, occurrences): (Vec<&Unmet>, Vec<&Unmet>) = unmet
-        .iter()
-        .partition(|one| matches!(one, Unmet::Unplaced { .. }));
-    let mut said = String::new();
-    for (lead, counted, these) in [
-        ("is not met at", "occurrence(s)", occurrences),
-        ("cannot be checked for", "record selector(s)", unplaced),
-    ] {
-        if these.is_empty() {
-            continue;
+/// Whether two addresses of the document select one node, read as steps (name, namespace,
+/// position) however each is spelled.
+fn same_place(spelling: &dyn Respelling, one: &str, other: &str) -> bool {
+    one == other
+        || matches!(
+            (spelling.spelled(one), spelling.spelled(other)),
+            (Ok(one), Ok(other)) if steps(&one) == steps(&other)
+        )
+}
+
+/// An address's steps: split at each `/` outside a predicate's brackets.
+fn steps(address: &str) -> Vec<&str> {
+    let mut steps = Vec::new();
+    let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    let mut start = 0;
+    for (at, character) in address.char_indices() {
+        match (quote, character) {
+            (Some(open), _) if character == open => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"') if depth > 0 => quote = Some(character),
+            (None, '[') => depth += 1,
+            (None, ']') => depth = depth.saturating_sub(1),
+            (None, '/') if depth == 0 => {
+                if at > start {
+                    steps.push(&address[start..at]);
+                }
+                start = at + 1;
+            }
+            _ => {}
         }
-        let first: Vec<String> = these.iter().take(SAID).map(|one| one.summary()).collect();
-        let more = match these.len().saturating_sub(SAID) {
-            0 => String::new(),
-            more => format!("; and {more} more: run `test` with `--owed` to list every one"),
-        };
-        said.push_str(&format!(
-            "; the accounting {lead} {} {counted}: {}{more}",
-            these.len(),
-            first.join("; ")
-        ));
     }
-    said
+    if address.len() > start {
+        steps.push(&address[start..]);
+    }
+    steps
 }
 
 /// What fails an entry whatever it compares, as its description says it: the first few whole.
@@ -668,7 +556,6 @@ pub(crate) fn run_manifest_noting_fallbacks(
             Err(e) => (term_value(&entry), Some(e)),
         };
 
-        let mut unmet = Vec::new();
         let mut notes_failed = false;
         let (outcome, description) = match (&setup, &node, unnamed) {
             (None, _, _) => (
@@ -726,7 +613,6 @@ pub(crate) fn run_manifest_noting_fallbacks(
                 };
                 match entry.judge(&type_iri) {
                     Ok(judged) => {
-                        unmet = judged.unmet;
                         notes_failed = judged.notes_failed;
                         (judged.outcome, judged.description)
                     }
@@ -741,7 +627,6 @@ pub(crate) fn run_manifest_noting_fallbacks(
             name,
             outcome,
             description,
-            unmet,
             notes_failed,
             elapsed: start.elapsed(),
         });
@@ -758,12 +643,10 @@ mod identity;
 #[cfg(test)]
 mod manifest;
 #[cfg(test)]
-mod owed;
-#[cfg(test)]
 mod rows;
 #[cfg(test)]
 mod tests {
-    use super::{beyond, graph_at, without_the_release};
+    use super::{graph_at, without_the_release};
     use crate::rdf::canonical_lines;
     use std::collections::BTreeSet;
 
@@ -779,10 +662,6 @@ _:release rdfs:label \"{release}\" ."
         );
         let quads = graph_at(turtle.as_bytes(), "urn:x:").expect("turtle");
         canonical_lines(without_the_release(quads)).expect("canonical")
-    }
-
-    fn findings(lines: &[&str]) -> Vec<String> {
-        lines.iter().map(|line| (*line).to_owned()).collect()
     }
 
     /// Naming records and their versions · Facts, Document::facts
@@ -809,25 +688,6 @@ _:release rdfs:label \"{release}\" ."
                     compared("release 1", "Elsewhere"),
                     "an author named differently does not"
                 );
-            }
-        }
-    }
-
-    /// Running an adapter's test manifest · test(), TestOptions, TestReport
-    mod running_an_adapter_s_test_manifest {
-        use super::*;
-
-        /// `test(adapter, vocabulary, options)`
-        mod test {
-            use super::*;
-
-            #[test]
-            fn counts_a_finding_produced_twice_and_expected_once_as_one_extra() {
-                let once = findings(&["a finding"]);
-                let twice = findings(&["a finding", "a finding"]);
-                assert_eq!(beyond(&twice, &once), ["a finding"]);
-                assert_eq!(beyond(&once, &twice), Vec::<String>::new());
-                assert_eq!(beyond(&twice, &twice), Vec::<String>::new());
             }
         }
     }

@@ -64,10 +64,6 @@ terms! {
     BRIDGE_DOC_ROOT_MEMBER_NAME = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "docRootMemberName";
     BRIDGE_DOC_ROOT_MEMBER_VALUE = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "docRootMemberValue";
     BRIDGE_JSON_PATH_OF_EACH_RECORD = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "jsonPathOfEachRecord";
-    BRIDGE_PATH_OF_CONTENT_IN_RECORD = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "pathOfContentInRecord";
-    BRIDGE_PATH_OF_CONTAINED_CONTENT_BELOW_CONTENT = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "pathOfContainedContentBelowContent";
-    BRIDGE_PATH_OF_RECORD_KIND_BELOW_CONTENT = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "pathOfRecordKindBelowContent";
-    BRIDGE_BECAUSE = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "because";
     BRIDGE_SOURCE_MEDIA_TYPE ="https://ns.cascadeprotocol.org/bridge/v1-draft#", "sourceMediaType";
     BRIDGE_SOURCE_SCHEMA = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "sourceSchema";
     BRIDGE_VOCABULARY_FILE = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "vocabularyFile";
@@ -78,26 +74,11 @@ terms! {
     BRIDGE_DOCUMENT_SCHEMA = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "documentSchema";
     BRIDGE_THIS_RECORD = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "thisRecord";
     BRIDGE_SCHEMA_RULE_UNNAMED = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "schemaRuleUnnamed";
-    BRIDGE_SOURCE_ACCOUNTING = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "sourceAccounting";
     BRIDGE_CARRIED_FIELDS = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "carriedFields";
     BRIDGE_PATH_OF_TYPE_ID_BELOW_NODE = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "pathOfTypeIdBelowNode";
-    BRIDGE_PATH_ENTRY = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "PathEntry";
-    BRIDGE_SOURCE_PATH = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "sourcePath";
     BRIDGE_GAP_SCHEME = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "gapScheme";
-    BRIDGE_VERDICT = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "verdict";
-    BRIDGE_NAMES_GAP = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "namesGap";
-    BRIDGE_LOOKUP_IN = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "lookupIn";
-    BRIDGE_LOOKUP_NAMES_GAP = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "lookupNamesGap";
-    BRIDGE_ADAPTER_REPORTS_GAP = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "adapterReportsGap";
-    BRIDGE_NO_HOME = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "noHome";
-    BRIDGE_CONVERSION_WRITES_WHAT_THE_ACCOUNTING_CARRIES = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "conversionWritesWhatTheAccountingCarries";
     BRIDGE_FINDINGS_ARE_WHAT_THE_TEST_NAMES = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "findingsAreWhatTheTestNames";
     BRIDGE_FAILED_CHECK = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "failedCheck";
-    BRIDGE_CARRIED = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "carried";
-    BRIDGE_CARRIED_IN_PART = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "carriedInPart";
-    BRIDGE_CARRIED_AS = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "carriedAs";
-    BRIDGE_IN_RECORD_CLASS = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "inRecordClass";
-    BRIDGE_AS_PROPERTY = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "asProperty";
     BRIDGE_NO_PREDICATE = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "noPredicate";
     BRIDGE_SOURCE_LACKS_REQUIRED = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "sourceLacksRequired";
     BRIDGE_VALUE_NOT_MAPPED = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "valueNotMapped";
@@ -106,9 +87,7 @@ terms! {
     BRIDGE_VERSION_NOT_KEPT = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "versionNotKept";
     BRIDGE_INPUT = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "input";
     BRIDGE_EXPECTED_GRAPH = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "expectedGraph";
-    BRIDGE_EXPECTED_FINDINGS = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "expectedFindings";
     BRIDGE_EXPECTED_FINDING_ROWS = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "expectedFindingRows";
-    BRIDGE_TESTS_UNACCOUNTED_SOURCE_PATH = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "testsUnaccountedSourcePath";
     BRIDGE_SPARQL_1_1 = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "sparql-1.1";
     BRIDGE_ISOMORPHIC = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "IsomorphicConversionTest";
     BRIDGE_INPUT_ONLY = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "InputOnlyTest";
@@ -134,7 +113,6 @@ terms! {
     BRIDGE_SAME_RECORD = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "sameRecord";
 
     CASCADE_SERVER_BASE_URL = "https://ns.cascadeprotocol.org/cascade#", "serverBaseUrl";
-    CASCADE_SOURCE_PATH_NOT_ACCOUNTED = "https://ns.cascadeprotocol.org/cascade#", "SourcePathNotAccounted";
     CASCADE_OCCURRENCE_COUNT = "https://ns.cascadeprotocol.org/cascade#", "occurrenceCount";
 
     PROV_SPECIALIZATION_OF = "http://www.w3.org/ns/prov#", "specializationOf";

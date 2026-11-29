@@ -13,20 +13,19 @@ import { basename, dirname, join } from "node:path";
 import { Adapter, describe, Survey, test } from "../../package/dist/node.js";
 import { at, complete, fileIri, Folder, iriOf, KINDS, METADATA, reason, Refusal } from "./host.mjs";
 
-const USAGE = `usage: cascade-bridge test <adapter-dir> [--vocabularies <directory>] [--earl <out.ttl>] [--datasets] [--owed]
+const USAGE = `usage: cascade-bridge test <adapter-dir> [--vocabularies <directory>] [--earl <out.ttl>] [--datasets]
        cascade-bridge convert <adapter-dir> <document> [--envelope <iri>] [--facts <file>] [--vocabularies <directory>] [--out <file>] [--findings <file>] [--finding-rows <file>] [--not-carried <file>] [--format turtle|ntriples] [--owed]
-       cascade-bridge survey <adapter-dir> <folder> [--envelope <iri>] [--tsv <file>] [--kind <kind>] [--under <path>]
+       cascade-bridge survey <adapter-dir> <folder>
        cascade-bridge coverage <adapter-dir>
        cascade-bridge library <calls file> <results directory>
 
 --finding-rows writes the findings --findings writes as the rows a conversion test names as its expected findings: one sorted line each, the count column only where a finding carries a count.
 --not-carried writes as TSV each place of the document the adapter's list of carried fields does not carry, with how many nodes stand there and the address of the first, a JSON Pointer or an XPath: ?place, ?count, ?first. An adapter with no list gives the header alone.
---owed lists each occurrence of a path the accounting says is carried, or whose gap the adapter reports, that a conversion owes and neither writes nor reports, one per line: after test's entries, every one an entry failed for; in place of convert's graph, the document's.
-survey converts nothing: it lifts each file directly in <folder> and reads each path of its records against the adapter's accounting, then prints the paths no entry covers, the paths whose entry says no Cascade term carries them, and the paths whose entry says they are left out on purpose, ranked by the documents that hold each, and lists each file it could not read. A path is a place: one written in a bare record and in an envelope's content member is one row, saying the forms it was written in. --tsv writes every place it saw to <file>, the forms as its last column; --kind keeps one record kind; --under keeps a place and the places below it; --envelope reads every document in that envelope. It exits 0 once the adapter was read, and 2 where it was not, an empty folder included.
+survey converts nothing: it counts each file directly in <folder>, a subfolder being skipped, as --not-carried counts a document, and prints as TSV each place the adapter's list of carried fields does not carry, summed over the folder and most documents first: ?place, ?documents (how many documents hold it), ?count (how many nodes stand there in all of them) and ?firstDocument. It then lists each file it could not read. It exits 0 once the adapter was read, and 2 where it was not, an adapter with no list of carried fields or an empty folder included.
 coverage converts nothing and reads no document: it prints as TSV what the adapter's list of carried fields does not cover of its source schema, ?list being not-carried (a field of a type the list names that no line carries, one row for a field with fields of its own), type-not-named (a type a node can state that the list has no line of) or not-in-schema (a line the schema does not define).`;
 
-// What a survey leaves unloaded: it lifts and reads the accounting, and checks and maps nothing.
-const SURVEY_SKIPS = ["schema", "shapes", "findings"];
+// What a survey leaves unloaded: it counts what a list does not carry, and checks and maps nothing.
+const SURVEY_SKIPS = ["shapes", "findings"];
 
 const FAILING = ["failed", "inapplicable"];
 
@@ -60,7 +59,6 @@ function parse(argv) {
       if (flag === "--vocabularies") parsed.vocabularies = next();
       else if (flag === "--earl") parsed.earl = next();
       else if (flag === "--datasets") parsed.datasets = true;
-      else if (flag === "--owed") parsed.owed = true;
       else return undefined;
     }
     return parsed;
@@ -76,7 +74,6 @@ function parse(argv) {
       else if (flag === "--findings") parsed.findings = next();
       else if (flag === "--finding-rows") parsed.findingRows = next();
       else if (flag === "--not-carried") parsed.notCarried = next();
-      else if (flag === "--owed") parsed.owed = true;
       else if (flag === "--format") {
         parsed.format = next();
         if (!["turtle", "ntriples"].includes(parsed.format)) return undefined;
@@ -86,15 +83,7 @@ function parse(argv) {
   }
   if (command === "survey") {
     const parsed = { command, directory: next(), folder: next() };
-    while (rest.length > 0) {
-      const flag = rest.shift();
-      if (flag === "--envelope") parsed.envelope = next();
-      else if (flag === "--tsv") parsed.tsv = next();
-      else if (flag === "--kind") parsed.kind = next();
-      else if (flag === "--under") parsed.under = next();
-      else return undefined;
-    }
-    return parsed;
+    return rest.length === 0 ? parsed : undefined;
   }
   if (command === "coverage") {
     const parsed = { command, directory: next() };
@@ -205,7 +194,7 @@ function runLibrary(parsed) {
             operation === "ask"
               ? guarded(() => on.accepts(document))
               : guarded(() =>
-                  on.convert(document, { format: given.format, findings: given.findings, census: given.census }),
+                  on.convert(document, { format: given.format, findings: given.findings }),
                 );
         }
         if (result.failure === undefined && operation === "convert") {
@@ -255,12 +244,6 @@ function runTest(parsed) {
   for (const entry of report.entries) {
     said += `  ${entry.outcome.padEnd(12)} ${entry.name.padEnd(width)}  ${entry.seconds.toFixed(2).padStart(6)} s  ${entry.description}\n`;
   }
-  if (parsed.owed) {
-    said += "\n";
-    for (const entry of report.entries) {
-      for (const line of entry.unmet) said += `Owed     ${entry.name}  ${line}\n`;
-    }
-  }
   said += `\n${tally(report.entries.map(({ outcome }) => outcome))}\n`;
   process.stdout.write(said);
   if (parsed.earl !== undefined) {
@@ -271,22 +254,14 @@ function runTest(parsed) {
 }
 
 function runSurvey(parsed) {
-  const [inputs, description] = opened(parsed.directory, undefined);
+  const [inputs] = opened(parsed.directory, undefined);
   inputs.adapter.withEveryFile();
   const adapter = complete(inputs, (named, vocabulary) =>
     Adapter.loadForMeasurement(named, vocabulary, SURVEY_SKIPS),
   );
   const survey = new Survey();
   try {
-    let envelope;
-    if (parsed.envelope !== undefined) {
-      try {
-        envelope = new URL(parsed.envelope, `${inputs.adapter.iri}${METADATA}`).href;
-      } catch (error) {
-        throw new Refusal(`--envelope ${parsed.envelope}: ${error.message}`);
-      }
-    }
-    adapter.checkSurvey(envelope);
+    adapter.checkSurvey();
     const folder = at(parsed.folder, () => realpathSync.native(parsed.folder));
     for (const entry of at(folder, () => readdirSync(folder, { withFileTypes: true }))) {
       if (entry.isDirectory()) continue;
@@ -304,12 +279,9 @@ function runSurvey(parsed) {
         survey.notRead(entry.name, reason(error));
         continue;
       }
-      adapter.survey(survey, entry.name, { iri, bytes, envelope });
+      adapter.survey(survey, entry.name, { iri, bytes });
     }
-    const report = survey.report({ kind: parsed.kind, under: parsed.under });
-    if (parsed.tsv !== undefined) at(parsed.tsv, () => writeFileSync(parsed.tsv, report.tsv));
-    const tsv = parsed.tsv === undefined ? "" : `TSV      ${parsed.tsv}\n`;
-    process.stdout.write(`${adapterLine(description.identifier, description.iri)}\n${report.text}${tsv}`);
+    process.stdout.write(survey.report().tsv);
     return 0;
   } finally {
     survey.free();
@@ -355,19 +327,12 @@ function runConvert(parsed) {
             iri: iriOf(parsed.facts),
             bytes: at(parsed.facts, () => new Uint8Array(readFileSync(parsed.facts))),
           };
-    if (parsed.owed) {
-      const unmet = adapter.unmet({ iri, bytes, envelope, facts });
-      const lines = unmet.map((line) => `  ${line}\n`).join("");
-      process.stdout.write(`Owed     ${iri}  ${unmet.length} unmet\n${lines}`);
-      return 0;
-    }
     const asksForFindings = parsed.findings !== undefined || parsed.findingRows !== undefined;
     const conversion = adapter.convert(
       { iri, bytes, envelope, facts },
       {
         format: parsed.format,
         findings: asksForFindings,
-        census: asksForFindings,
         findingRows: parsed.findingRows !== undefined,
         notCarried: parsed.notCarried !== undefined,
         findingsRelativeTo: parsed.findings === undefined ? undefined : iriOfWritten(parsed.findings),

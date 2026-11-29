@@ -3,7 +3,6 @@
 //! data package for one source format, over a source document, and executes
 //! the adapter's test manifest, reading every file from a map held in memory.
 
-mod accounting;
 mod annotation;
 mod budget;
 mod carried;
@@ -44,4 +43,4 @@ pub use library::{
 pub use measure::{Skip, Stage, StageTime};
 pub use oxrdf;
 pub use oxrdfio;
-pub use survey::{Narrowing, NotRead, Survey, SurveyReport, SurveyRow, NEVER_DECIDED};
+pub use survey::{NotRead, Survey};

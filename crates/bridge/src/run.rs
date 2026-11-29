@@ -1,32 +1,28 @@
-use crate::accounting::{gap_scheme, Accounting, Forms, Unmet};
 use crate::annotation::{self, Record};
 use crate::compiled::{Dataset, Shared};
 use crate::error::{Error, ErrorKind, Explained, Result};
-use crate::lift::{admitting, Admission, Lift, Paths, Reading, Unit};
-use crate::load::{subject, value, Adapter};
+use crate::lift::{admitting, Admission, Lift, Reading, Unit};
+use crate::load::{objects, subject, subjects, turtle, value, Adapter, Prefixes};
 use crate::measure::{Skip, Stage, StageTime, Stopwatch};
 use crate::query::{Fallback, Form, Planned, Profile, Query};
 use crate::rdf::FINDINGS_PREFIXES;
 use crate::records::{self, Document, Release, Supplied};
 use crate::resolver::Resolver;
-use crate::survey::{Seen, Survey};
-use crate::syntax::{Addresses, Respelling, Syntax};
-use crate::terms::SCHEMA_ENCODING_FORMAT;
+use crate::syntax::{Addresses, Syntax};
+use crate::terms::{SCHEMA_ENCODING_FORMAT, SH_INFO, SH_RESULT_SEVERITY, SH_VIOLATION, SH_WARNING};
 use crate::validate::json_schema::JsonSchema;
 use crate::validate::xsd::Xsd;
 use crate::validate::Schema;
 use crate::vocabulary::Vocabulary;
-use oxigraph::model::Quad;
+use oxigraph::model::{NamedOrBlankNode, Quad, Term};
 use oxrdfio::{RdfFormat, RdfParser};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 struct Envelope {
     iri: String,
     admission: Admission,
     document_schema: Option<Box<dyn Schema>>,
     source_schema: Option<usize>,
-    /// Where, from a record read in it, the records nested in it stand.
-    nested: Option<String>,
 }
 
 pub(crate) struct Prepared {
@@ -45,7 +41,6 @@ pub(crate) struct Prepared {
     source_schemas: SourceSchemas,
     source_schema: Option<usize>,
     vocabulary: Option<Vocabulary>,
-    accounting: Option<Accounting>,
     /// By gap concept IRI, for a findings query's annotation that declares no severity.
     pub(crate) gap_severities: HashMap<String, String>,
     identifier: Option<String>,
@@ -124,7 +119,6 @@ pub(crate) struct Conversion {
     pub(crate) findings: Vec<Quad>,
     pub(crate) units: usize,
     pub(crate) detected: Option<bool>,
-    pub(crate) unmet: Vec<Unmet>,
 }
 
 impl Conversion {
@@ -138,29 +132,14 @@ impl Conversion {
     }
 }
 
-/// Which findings a convert makes: the census, every other finding, both or neither;
-/// and, with every other finding, whether it checks what the accounting says is owed.
+/// Whether a convert makes its findings.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Asked {
     pub(crate) findings: bool,
-    pub(crate) census: bool,
-    pub(crate) owed: bool,
 }
 
 impl Asked {
-    pub(crate) const ALL: Self = Self {
-        findings: true,
-        census: true,
-        owed: true,
-    };
-
-    fn owing(self) -> bool {
-        self.findings && self.owed
-    }
-
-    fn any(self) -> bool {
-        self.findings || self.census
-    }
+    pub(crate) const ALL: Self = Self { findings: true };
 }
 
 pub(crate) struct Source<'a> {
@@ -265,18 +244,14 @@ fn prepared(
     let schemas = clock.during(Stage::LoadSchemas, || {
         schemas(adapter, syntax, resolver, !skips(Skip::Schema))
     })?;
-    let (scheme, gap_prefixes) = adapter
+    let (gap_severities, gap_prefixes) = adapter
         .gap_scheme
         .as_deref()
-        .map(|iri| gap_scheme(resolver, iri))
+        .map(|iri| gap_severities(resolver, iri))
         .transpose()?
         .unwrap_or_default();
     let prefixes = prefixes(&queries.mappings);
     let findings_prefixes = findings_prefixes(gap_prefixes);
-    let gap_severities = scheme
-        .iter()
-        .filter_map(|(concept, gap)| Some((concept.clone(), gap.severity.clone()?)))
-        .collect();
     let vocabulary = if skips(Skip::Shapes) {
         None
     } else {
@@ -284,11 +259,6 @@ fn prepared(
             Vocabulary::read(&adapter.vocabulary_files, resolver)
         })?
     };
-    let accounting = adapter
-        .source_accounting
-        .as_deref()
-        .map(|iri| Accounting::read(resolver, iri, &scheme, &Forms::declared(&adapter.envelopes)))
-        .transpose()?;
     let mut skipped = skipping.to_vec();
     skipped.sort();
     skipped.dedup();
@@ -307,13 +277,54 @@ fn prepared(
         source_schemas: schemas.source_schemas,
         source_schema: schemas.source_schema,
         vocabulary,
-        accounting,
         gap_severities,
         identifier: adapter.identifier.clone(),
         version: adapter.version.clone(),
         skipped,
         loading: clock.times(),
     })
+}
+
+/// The severity each gap concept of the scheme declares, and the prefixes the scheme binds.
+fn gap_severities(
+    resolver: &dyn Resolver,
+    iri: &str,
+) -> Result<(HashMap<String, String>, Prefixes)> {
+    let (graph, prefixes) = turtle(&resolver.read(iri)?, iri)?;
+    let mut severities = HashMap::new();
+    for s in subjects(&graph, SH_RESULT_SEVERITY)? {
+        let NamedOrBlankNode::NamedNode(concept) = &s else {
+            continue;
+        };
+        let mut declared = Vec::new();
+        for object in objects(&graph, &s, SH_RESULT_SEVERITY)? {
+            let Term::NamedNode(object) = object else {
+                return Err(Error::adapter(format!(
+                    "{iri}: {concept} declares {SH_RESULT_SEVERITY} {object}, which is no IRI"
+                )));
+            };
+            declared.push(object);
+        }
+        if let Some(object) = declared
+            .iter()
+            .find(|object| ![SH_INFO, SH_WARNING, SH_VIOLATION].contains(&object.as_str()))
+        {
+            return Err(Error::adapter(format!(
+                "{iri}: {concept} declares sh:resultSeverity {object}; a gap's severity \
+                 is sh:Info, sh:Warning or sh:Violation"
+            )));
+        }
+        if let [first, second, ..] = declared.as_slice() {
+            return Err(Error::adapter(format!(
+                "{iri}: {concept} declares sh:resultSeverity {first} and {second}; a gap \
+                 declares at most one"
+            )));
+        }
+        if let Some(one) = declared.first() {
+            severities.insert(concept.as_str().to_owned(), one.as_str().to_owned());
+        }
+    }
+    Ok((severities, prefixes))
 }
 
 fn tables(adapter: &Adapter, resolver: &dyn Resolver) -> Result<Vec<Quad>> {
@@ -368,15 +379,6 @@ fn envelopes(
                 .filter(|_| compiling)
                 .map(|iri| source_schemas.compiled(iri, syntax, resolver))
                 .transpose()?,
-            nested: envelope
-                .path_of_contained_content_below_content
-                .as_deref()
-                .map(|contained| {
-                    format!(
-                        "{}{contained}",
-                        envelope.path_of_content_in_record.as_deref().unwrap_or("")
-                    )
-                }),
         });
     }
     Ok(envelopes)
@@ -435,7 +437,7 @@ pub(crate) fn accepts(prepared: &Prepared, source: Source<'_>) -> Result<bool> {
         .explained_by(ErrorKind::Document)?;
     let reading = reading(prepared, named);
     let mut lift = syntax
-        .lift(&text, &reading, Paths::Dropped)
+        .lift(&text, &reading)
         .explained_by(ErrorKind::Document)?;
     while lift
         .next_unit()
@@ -443,136 +445,6 @@ pub(crate) fn accepts(prepared: &Prepared, source: Source<'_>) -> Result<bool> {
         .is_some()
     {}
     detected(detect, lift, &Profile::default())
-}
-
-/// What one document's records hold at each path, by the record kind it stands in.
-struct Surveyed {
-    records: usize,
-    found: BTreeMap<(Option<String>, String), usize>,
-}
-
-/// Why a document that parsed, or did not, holds no record.
-fn why_no_record(
-    prepared: &Prepared,
-    reading: &Reading<'_>,
-    lift: &dyn Lift,
-    named: Option<usize>,
-) -> &'static str {
-    if named.is_some() {
-        "the envelope it was read in finds no record in it"
-    } else if !lift.has_document_element() {
-        match prepared.syntax {
-            Syntax::Xml => "it is not XML, the syntax this adapter reads",
-            Syntax::Json => "it is not JSON, the syntax this adapter reads",
-        }
-    } else if reading.envelopes.is_empty() {
-        "it parses, and holds no record the adapter reads"
-    } else if admitting(lift, reading).is_none() {
-        "it parses, and no envelope of this adapter accepts it"
-    } else {
-        "it parses, an envelope accepts it, and it holds no record"
-    }
-}
-
-/// What one document's records hold at each path, by the record kind it stands in, how many
-/// records it has, and, where it has none, why: an `Err` is the document's own fault.
-fn surveyed_paths(
-    prepared: &Prepared,
-    source: &Source<'_>,
-    named: Option<usize>,
-) -> Result<std::result::Result<Surveyed, String>> {
-    if source.bytes.iter().all(u8::is_ascii_whitespace) {
-        return Ok(Err("the file is empty".to_owned()));
-    }
-    let syntax = prepared.syntax;
-    let text = syntax
-        .decode(source.bytes)
-        .explained_by(ErrorKind::Document)?;
-    let reading = reading(prepared, named);
-    let mut lift = syntax
-        .lift(&text, &reading, Paths::surveyed())
-        .explained_by(ErrorKind::Document)?;
-    let mut records = 0;
-    let mut found = BTreeMap::new();
-    while let Some(unit) = lift.next_unit().explained_by(ErrorKind::Document)? {
-        records += 1;
-        for occurrence in unit.occurrences() {
-            *found
-                .entry((occurrence.kind.clone(), occurrence.path.clone()))
-                .or_insert(0) += occurrence.count;
-        }
-    }
-    if records == 0 {
-        return Ok(Err(
-            why_no_record(prepared, &reading, lift.as_ref(), named).to_owned()
-        ));
-    }
-    Ok(Ok(Surveyed { records, found }))
-}
-
-/// The envelope a survey is asked to read every document in, if any, once it is known that the
-/// adapter can be surveyed at all: it names an accounting, and the envelope is one of its own.
-pub(crate) fn refuse_survey(prepared: &Prepared, envelope: Option<&str>) -> Result<Option<usize>> {
-    if prepared.accounting.is_none() {
-        return Err(Error::adapter(
-            "the adapter names no bridge:sourceAccounting, which a survey reads each path against",
-        ));
-    }
-    envelope
-        .map(|iri| prepared.named_envelope(iri))
-        .transpose()
-        .map_err(|refused| Error::adapter(refused.to_string()))
-}
-
-/// Adds the document to `into`, or lists it there as not read; an error is one that ends the
-/// survey, whichever document it was asked of.
-pub(crate) fn survey(
-    prepared: &Prepared,
-    source: Source<'_>,
-    name: &str,
-    into: &mut Survey,
-) -> Result<()> {
-    let named = refuse_survey(prepared, source.envelope)?;
-    let accounting = prepared
-        .accounting
-        .as_ref()
-        .expect("refuse_survey found an accounting");
-    if prepared
-        .envelopes
-        .iter()
-        .any(|envelope| envelope.admission.unread_kind_path.is_some())
-    {
-        into.note(
-            "record kinds are read for JSON envelopes only; the kind path an XML envelope of this adapter declares is not read, so every record is one kind",
-        );
-    }
-    match surveyed_paths(prepared, &source, named) {
-        Ok(Ok(Surveyed { records, found })) => into.read(
-            records,
-            found.into_iter().map(|((kind, path), occurrences)| {
-                let (place, form) = accounting.forms.place_of(&path);
-                Seen {
-                    decision: accounting.decision_for(&path),
-                    place: place.to_owned(),
-                    form,
-                    kind,
-                    occurrences,
-                }
-            }),
-            &accounting.prefixes,
-        ),
-        Ok(Err(why)) => into.not_read(name, &why),
-        Err(refused) => into.not_read(
-            name,
-            &match prepared.syntax {
-                Syntax::Xml => format!("it is not XML, the syntax this adapter reads: {refused}"),
-                Syntax::Json => {
-                    format!("it is not JSON, the syntax this adapter reads: {refused}")
-                }
-            },
-        ),
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -594,11 +466,6 @@ pub(crate) fn convert_with(
     let text = syntax
         .decode(source.bytes)
         .explained_by(ErrorKind::Document)?;
-    let paths = prepared
-        .accounting
-        .as_ref()
-        .filter(|_| asked.any())
-        .map_or(Paths::Dropped, |accounting| accounting.paths(asked.owing()));
     let reading = reading(prepared, named);
     let arrived_in = Document::new(source.bytes, source.facts).explained_by(ErrorKind::Facts)?;
 
@@ -606,16 +473,13 @@ pub(crate) fn convert_with(
         .explained_by(ErrorKind::Document)?;
     let arrived_in = arrived_in.with_table(table);
     let shared = shared(prepared, &arrived_in);
-    let mut lift =
-        lifting(prepared, &text, &reading, paths, profile).explained_by(ErrorKind::Document)?;
+    let mut lift = lifting(prepared, &text, &reading, profile).explained_by(ErrorKind::Document)?;
     let followed = syntax.addresses();
-    let spelling = syntax.respelling(&text);
     let mut conversion = Conversion {
         quads: Vec::new(),
         findings: Vec::new(),
         units: 0,
         detected: None,
-        unmet: Vec::new(),
     };
     while let Some(unit) = profile
         .during(Stage::Lift, || lift.next_unit())
@@ -626,16 +490,13 @@ pub(crate) fn convert_with(
         let document = lift.document_selector(None);
         let envelope = admitting(lift.as_ref(), &reading);
         let schema = prepared.source_schema(envelope);
-        let nested = envelope.and_then(|chosen| prepared.envelopes[chosen].nested.as_deref());
-        let (produced, findings, unmet) = unit_converted(
+        let (produced, findings) = unit_converted(
             prepared,
             schema,
             source.iri,
             &document,
             &unit,
-            nested,
             followed.as_ref(),
-            spelling.as_ref(),
             &arrived_in,
             &shared,
             profile,
@@ -643,7 +504,6 @@ pub(crate) fn convert_with(
         )?;
         conversion.quads.extend(produced);
         conversion.findings.extend(findings);
-        conversion.unmet.extend(unmet);
     }
     conversion.quads.extend(arrived_in.described(
         &Release {
@@ -691,14 +551,12 @@ fn unit_converted(
     iri: &str,
     document: &str,
     unit: &Unit,
-    nested: Option<&str>,
     followed: &dyn Addresses,
-    spelling: &dyn Respelling,
     arrived_in: &Document,
     shared: &Shared,
     profile: &Profile,
     asked: Asked,
-) -> Result<(Vec<Quad>, Vec<Quad>, Vec<Unmet>)> {
+) -> Result<(Vec<Quad>, Vec<Quad>)> {
     let selector = unit.selector();
     let selector_type = prepared.syntax.selector_type();
     let record = Record {
@@ -711,11 +569,6 @@ fn unit_converted(
     } else {
         Vec::new()
     };
-    if let Some(accounting) = prepared.accounting.as_ref().filter(|_| asked.any()) {
-        findings.extend(profile.during(Stage::Accounting, || {
-            accounting.findings(&record, unit, asked)
-        })?);
-    }
     fill(unit, &selector, profile)?;
     let data = Dataset::over(&unit.store, shared);
     let versioned = profile.during(Stage::Records, || {
@@ -732,7 +585,7 @@ fn unit_converted(
         arrived_in.arrived(versioned, &selector, selector_type, &data)
     })?;
     if !asked.findings {
-        return Ok((produced, findings, Vec::new()));
+        return Ok((produced, findings));
     }
     if let Some(vocabulary) = &prepared.vocabulary {
         findings.extend(profile.during(Stage::OutputValidation, || {
@@ -750,22 +603,7 @@ fn unit_converted(
     })?;
     findings.extend(queried);
     findings.extend(unresolved);
-    let unmet = match prepared.accounting.as_ref().filter(|_| asked.owing()) {
-        Some(accounting) => profile.during(Stage::Accounting, || {
-            let nested = nested.map(|nested| format!("{selector}{nested}"));
-            accounting.unmet(
-                &record,
-                unit,
-                nested.as_deref(),
-                &produced,
-                &findings,
-                spelling,
-                prepared.syntax,
-            )
-        }),
-        None => Vec::new(),
-    };
-    Ok((produced, findings, unmet))
+    Ok((produced, findings))
 }
 
 fn validated(
@@ -826,7 +664,7 @@ fn document_table(
     }
     let shared = shared(prepared, arrived_in);
     profile.during(Stage::DocumentTable, || {
-        let mut lift = lifting(prepared, text, reading, Paths::Dropped, profile)?;
+        let mut lift = lifting(prepared, text, reading, profile)?;
         while let Some(unit) = profile.during(Stage::Lift, || lift.next_unit())? {
             fill(&unit, &unit.selector(), profile)?;
             let data = Dataset::over(&unit.store, &shared);
@@ -842,10 +680,9 @@ fn lifting<'a>(
     prepared: &Prepared,
     text: &'a str,
     reading: &Reading<'_>,
-    paths: Paths,
     profile: &Profile,
 ) -> Result<Box<dyn Lift + 'a>> {
-    profile.during(Stage::Lift, || prepared.syntax.lift(text, reading, paths))
+    profile.during(Stage::Lift, || prepared.syntax.lift(text, reading))
 }
 
 fn queried(
@@ -906,10 +743,6 @@ mod adapter_files;
 #[cfg(test)]
 mod address;
 #[cfg(test)]
-mod declared_forms;
-#[cfg(test)]
-mod entry_gaps;
-#[cfg(test)]
 mod fetching;
 #[cfg(test)]
 mod finding_bodies;
@@ -918,17 +751,11 @@ mod findings;
 #[cfg(test)]
 mod json_source;
 #[cfg(test)]
-mod lookup_misses;
-#[cfg(test)]
 mod output_validation;
 #[cfg(test)]
 mod selector;
 #[cfg(test)]
 mod skips;
-#[cfg(test)]
-mod source_accounting;
-#[cfg(test)]
-mod surveying;
 #[cfg(test)]
 mod validation;
 #[cfg(test)]
@@ -984,7 +811,6 @@ mod tests {
             findings: Vec::new(),
             units: 0,
             detected: None,
-            unmet: Vec::new(),
         }
     }
 

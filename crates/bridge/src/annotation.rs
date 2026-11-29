@@ -3,11 +3,10 @@
 use crate::error::{Error, Result};
 use crate::terms::{
     BRIDGE_ADDRESS_NOT_ONE_NODE, BRIDGE_THIS_RECORD, BRIDGE_VERSION_NOT_KEPT,
-    CASCADE_OCCURRENCE_COUNT, CASCADE_SOURCE_PATH_NOT_ACCOUNTED, DCTERMS_CONFORMS_TO, JSON_POINTER,
-    OA_ANNOTATION, OA_CLASSIFYING, OA_FRAGMENT_SELECTOR, OA_HAS_BODY, OA_HAS_SELECTOR,
-    OA_HAS_SOURCE, OA_HAS_TARGET, OA_MOTIVATED_BY, OA_REFINED_BY, OA_XPATH_SELECTOR, RDF_TYPE,
-    RDF_VALUE, SH_FOCUS_NODE, SH_INFO, SH_RESULT_PATH, SH_RESULT_SEVERITY, SH_VALUE, SH_VIOLATION,
-    SH_WARNING,
+    CASCADE_OCCURRENCE_COUNT, DCTERMS_CONFORMS_TO, JSON_POINTER, OA_ANNOTATION, OA_CLASSIFYING,
+    OA_FRAGMENT_SELECTOR, OA_HAS_BODY, OA_HAS_SELECTOR, OA_HAS_SOURCE, OA_HAS_TARGET,
+    OA_MOTIVATED_BY, OA_REFINED_BY, OA_XPATH_SELECTOR, RDF_TYPE, RDF_VALUE, SH_FOCUS_NODE, SH_INFO,
+    SH_RESULT_PATH, SH_RESULT_SEVERITY, SH_VALUE, SH_VIOLATION, SH_WARNING,
 };
 use oxrdf::vocab::xsd;
 use oxrdf::{BlankNode, GraphName, Literal, NamedNode, NamedOrBlankNode, Quad, Term};
@@ -235,45 +234,6 @@ pub(crate) fn address(document: &Record, written: &str) -> Result<Vec<Quad>> {
         1,
         &[],
     )
-}
-
-pub(crate) fn unaccounted(
-    record: &Record,
-    path: &str,
-    within: Option<&str>,
-    occurrences: usize,
-) -> Result<Vec<Quad>> {
-    finding(
-        record,
-        CASCADE_SOURCE_PATH_NOT_ACCOUNTED,
-        within,
-        SH_INFO,
-        Some(path),
-        occurrences,
-        &[],
-    )
-}
-
-pub(crate) fn gap(
-    record: &Record,
-    gap: &str,
-    path: &str,
-    within: Option<&str>,
-    severity: &str,
-    occurrences: usize,
-) -> Result<Vec<Quad>> {
-    finding(record, gap, within, severity, Some(path), occurrences, &[])
-}
-
-pub(crate) fn lookup(
-    record: &Record,
-    gap: &str,
-    value: &str,
-    within: Option<&str>,
-    severity: &str,
-    occurrences: usize,
-) -> Result<Vec<Quad>> {
-    finding(record, gap, within, severity, Some(value), occurrences, &[])
 }
 
 pub(crate) fn about(

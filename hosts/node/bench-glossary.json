@@ -23,9 +23,6 @@
       "sentence": "Running the adapter's document-table query on every record of the document, to link a record to any other record, in the document or not.",
       "specificationStage": "link records"
     },
-    "accounting": {
-      "sentence": "Working out, against the adapter's accounting file, what became of each part of each source record."
-    },
     "dataset": {
       "sentence": "Putting the facts about a record into the store its queries run over."
     },

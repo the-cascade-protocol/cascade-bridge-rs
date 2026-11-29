@@ -42,13 +42,9 @@ pub const XSD_INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
 /// The namespace the namespaced fixture is written in.
 pub const CATALOG: &str = "urn:example:catalog";
 pub const NOTE_GAP: &str = "urn:example:catalog#noteHasNoTerm";
-pub const PATH_NOT_ACCOUNTED: &str =
-    "https://ns.cascadeprotocol.org/cascade#SourcePathNotAccounted";
 
 pub const CRATE: &str = "ro-crate-metadata.json";
-pub const ACCOUNTING: &str = "vocab/catalog-accounting.ttl";
 pub const GAP_SCHEME: &str = "vocab/catalog-gaps.ttl";
-pub const CONCEPT_MAP: &str = "vocab/catalog-statuses.ttl";
 
 pub fn tiny_directory() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/tiny-adapter")
@@ -423,8 +419,8 @@ impl Resolver for Variant {
     }
 }
 
-pub fn with_accounting(body: &str) -> Variant {
-    Variant::of(tiny()).with(ACCOUNTING, body)
+pub fn with_gap_scheme(body: &str) -> Variant {
+    Variant::of(tiny()).with(GAP_SCHEME, body)
 }
 
 pub fn committed() -> Vec<String> {
@@ -464,61 +460,4 @@ pub fn violations(findings: &[Quad]) -> Vec<(String, String, String)> {
         .collect();
     rows.sort();
     rows
-}
-
-/// The tiny adapter with the accounting struck out of its crate, checked by loading it.
-pub fn unaccounted() -> Variant {
-    let directory = tiny();
-    let iri = format!("{}{CRATE}", directory.root());
-    let text = String::from_utf8(directory.read(&iri).expect("the crate")).expect("utf-8");
-    let kept: Vec<&str> = text
-        .lines()
-        .filter(|line| !line.contains("bridge:sourceAccounting"))
-        .collect();
-    assert_eq!(
-        text.lines().count() - kept.len(),
-        2,
-        "the crate names an accounting, in its context and on its root entity"
-    );
-    let struck = Variant::of(directory).with(CRATE, kept.join("\n"));
-    let adapter = load_adapter(&struck).expect("the crate without its accounting");
-    let committed = load_adapter(&tiny()).expect("the committed crate");
-    assert_eq!(adapter.source_accounting, None);
-    assert_eq!(adapter.gap_scheme, committed.gap_scheme);
-    assert_eq!(adapter.mappings, committed.mappings);
-    assert_eq!(adapter.findings_queries, committed.findings_queries);
-    struck
-}
-
-pub const ACCOUNTING_PREAMBLE: &str = "@prefix bridge: <https://ns.cascadeprotocol.org/bridge/v1-draft#> .\n@prefix ex:     <urn:example:catalog#> .\n";
-
-pub const GAPS_PREAMBLE: &str = "@prefix skos:   <http://www.w3.org/2004/02/skos/core#> .\n@prefix sh:     <http://www.w3.org/ns/shacl#> .\n@prefix bridge: <https://ns.cascadeprotocol.org/bridge/v1-draft#> .\n@prefix ex:     <urn:example:catalog#> .\n";
-
-pub fn entry(path: &str, verdict: &str, declarations: &[&str]) -> String {
-    let said: String = declarations
-        .iter()
-        .map(|declaration| format!(" ;\n   {declaration}"))
-        .collect();
-    format!(
-        "\n[] a bridge:PathEntry ;\n   bridge:sourcePath \"{path}\" ;\n   bridge:verdict bridge:{verdict}{said} .\n"
-    )
-}
-
-pub fn accounting(entries: &[String]) -> String {
-    format!("{ACCOUNTING_PREAMBLE}{}", entries.concat())
-}
-
-pub fn concept(name: &str, kind: &str, severity: Option<&str>) -> String {
-    let declared = match severity {
-        Some(severity) => format!(" ;\n  sh:resultSeverity sh:{severity}"),
-        None => String::new(),
-    };
-    format!("\nex:{name} a skos:Concept ;\n  skos:inScheme ex:gaps ;\n  skos:broader bridge:{kind}{declared} .\n")
-}
-
-pub fn gap_scheme(concepts: &[String]) -> String {
-    format!(
-        "{GAPS_PREAMBLE}\nex:gaps a skos:ConceptScheme .\n{}",
-        concepts.concat()
-    )
 }

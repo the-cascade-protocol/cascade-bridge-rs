@@ -1,9 +1,7 @@
 use super::attachment::{
     decoded, names_text, TEXT_CONTENT, TEXT_DECODED_FROM_BASE64, TEXT_WITH_ELEMENT_BREAKS,
 };
-use super::{
-    member, name, store_of, triple, Occurrence, Paths, Standing, Unit, Valued, FX, RDF, XYZ,
-};
+use super::{member, name, store_of, triple, Unit, FX, RDF, XYZ};
 use crate::decode::{normalise_attribute_value, normalise_line_endings, XML_SPACE};
 use crate::error::{Error, Result};
 use crate::syntax::Syntax;
@@ -43,169 +41,6 @@ impl Step {
     }
 }
 
-struct Open {
-    path: String,
-    within: Option<String>,
-    valued: bool,
-    childless: bool,
-    /// Whether it or an element in it holds text or an attribute that is not whitespace.
-    holds: bool,
-    standing: Option<usize>,
-}
-
-#[derive(Default)]
-struct Census {
-    below: Vec<Open>,
-    seen: HashMap<String, usize>,
-    occurrences: Vec<Occurrence>,
-    held: HashMap<(String, String), usize>,
-    values: Vec<Valued>,
-    standings: Vec<Standing>,
-}
-
-struct Kept<'a> {
-    valued: &'a HashSet<String>,
-    carried: &'a HashSet<String>,
-}
-
-impl Census {
-    fn of(record: &Step, attributes: &[Attribute], kept: &Kept<'_>) -> Self {
-        let mut census = Self::default();
-        let path = format!("/{}", record.write(false));
-        let holds = census.attributes(&path, None, attributes, kept);
-        // The record element is no path: it stands here to spell the paths below it.
-        census.below.push(Open {
-            path,
-            within: None,
-            valued: false,
-            childless: true,
-            holds,
-            standing: None,
-        });
-        census
-    }
-
-    fn open(&mut self, step: Step, attributes: &[Attribute], kept: &Kept<'_>) {
-        let (path, within) = {
-            let parent = self.below.last_mut().expect("the record element is open");
-            parent.childless = false;
-            let within = match &parent.within {
-                Some(above) => format!("{above}/{}", step.write(true)),
-                None => step.write(true),
-            };
-            (format!("{}/{}", parent.path, step.write(false)), within)
-        };
-        self.add(path.clone(), Some(&within));
-        let holds = self.attributes(&path, Some(&within), attributes, kept);
-        let standing = kept.carried.contains(&path).then(|| {
-            self.standings.push(Standing {
-                path: path.clone(),
-                within: Some(within.clone()),
-                empty: false,
-            });
-            self.standings.len() - 1
-        });
-        self.below.push(Open {
-            valued: kept.valued.contains(&path),
-            path,
-            within: Some(within),
-            childless: true,
-            holds,
-            standing,
-        });
-    }
-
-    fn holds_text(&mut self) {
-        if let Some(open) = self.below.last_mut() {
-            open.holds = true;
-        }
-    }
-
-    fn close(&mut self, text: Option<&str>) {
-        let Some(closed) = self.below.pop() else {
-            return;
-        };
-        if let Some(text) = text {
-            self.hold(&closed.path, closed.within.as_deref(), text);
-        }
-        if let Some(standing) = closed.standing {
-            self.standings[standing].empty = !closed.holds;
-        }
-        if let Some(parent) = self.below.last_mut() {
-            parent.holds |= closed.holds;
-        }
-    }
-
-    fn wants_value(&self) -> bool {
-        self.below
-            .last()
-            .is_some_and(|open| open.valued && open.childless)
-    }
-
-    /// Whether an attribute's value is not whitespace.
-    fn attributes(
-        &mut self,
-        element: &str,
-        within: Option<&str>,
-        attributes: &[Attribute],
-        kept: &Kept<'_>,
-    ) -> bool {
-        let mut holds = false;
-        for (step, value) in attributes.iter().filter_map(Attribute::named) {
-            let path = format!("{element}/@{}", step.write(false));
-            if kept.valued.contains(&path) {
-                self.hold(&path, within, value);
-            }
-            let empty = Syntax::Xml.holds_nothing(value);
-            holds |= !empty;
-            if kept.carried.contains(&path) {
-                let written = format!("@{}", step.write(false));
-                self.standings.push(Standing {
-                    path: path.clone(),
-                    within: Some(match within {
-                        Some(within) => format!("{within}/{written}"),
-                        None => written,
-                    }),
-                    empty,
-                });
-            }
-            self.add(path, within);
-        }
-        holds
-    }
-
-    fn hold(&mut self, path: &str, within: Option<&str>, value: &str) {
-        let held = (path.to_owned(), value.to_owned());
-        match self.held.get(&held) {
-            Some(&first) => self.values[first].count += 1,
-            None => {
-                self.held.insert(held, self.values.len());
-                self.values.push(Valued {
-                    path: path.to_owned(),
-                    value: value.to_owned(),
-                    within: within.map(str::to_owned),
-                    count: 1,
-                });
-            }
-        }
-    }
-
-    fn add(&mut self, path: String, within: Option<&str>) {
-        match self.seen.get(&path) {
-            Some(&first) => self.occurrences[first].count += 1,
-            None => {
-                self.seen.insert(path.clone(), self.occurrences.len());
-                self.occurrences.push(Occurrence {
-                    path,
-                    within: within.map(str::to_owned),
-                    count: 1,
-                    kind: None,
-                });
-            }
-        }
-    }
-}
-
 struct Element<'a> {
     local: &'a str,
     namespace: Option<&'a str>,
@@ -216,11 +51,9 @@ struct Element<'a> {
     declarations: Vec<(String, String)>,
 }
 
-/// `step` is spelled only by a lift that keeps paths, the one reader of it.
 struct Attribute {
     predicate: NamedNode,
     value: String,
-    step: Option<Step>,
 }
 
 fn attribute_triples<'a>(
@@ -272,12 +105,6 @@ fn text_with_element_breaks(text: &str, from: usize, breaks: &[usize]) -> String
         start = end;
     }
     lines
-}
-
-impl Attribute {
-    fn named(&self) -> Option<(&Step, &str)> {
-        Some((self.step.as_ref()?, self.value.as_str()))
-    }
 }
 
 struct Frame {
@@ -338,15 +165,12 @@ struct Builder {
     document_step: Option<Step>,
     raw: String,
     unit_path: Vec<Step>,
-    paths: Paths,
-    census: Option<Census>,
 }
 
 impl Builder {
-    fn new(unit_name: Option<String>, breaking: &[String], paths: Paths) -> Result<Self> {
+    fn new(unit_name: Option<String>, breaking: &[String]) -> Result<Self> {
         Ok(Self {
             unit_name,
-            paths,
             stack: Vec::new(),
             text: String::new(),
             unit_text: String::new(),
@@ -364,7 +188,6 @@ impl Builder {
             document_step: None,
             raw: String::new(),
             unit_path: Vec::new(),
-            census: None,
         })
     }
 
@@ -375,10 +198,6 @@ impl Builder {
 
     fn inside_unit(&self) -> bool {
         self.stack.last().is_some_and(|f| f.unit)
-    }
-
-    fn keeps_paths(&self) -> bool {
-        matches!(self.paths, Paths::Kept { .. })
     }
 
     fn write(&mut self, xml: &str) {
@@ -412,9 +231,6 @@ impl Builder {
                 own.push_str(&self.text);
             }
             if !Syntax::Xml.holds_nothing(&self.text) {
-                if let Some(census) = self.census.as_mut().filter(|_| top.unit) {
-                    census.holds_text();
-                }
                 top.members += 1;
                 top.kept = None;
                 let quad = triple(
@@ -479,15 +295,6 @@ impl Builder {
                 &element.written,
                 &element.declarations,
             ));
-            if let (
-                Some(census),
-                Paths::Kept {
-                    valued, carried, ..
-                },
-            ) = (&mut self.census, &self.paths)
-            {
-                census.open(step.clone(), &element.attributes, &Kept { valued, carried });
-            }
             let id = self.fresh();
             let kept_id = match self.stack.last().is_some_and(|top| top.skeleton.is_some()) {
                 true => Some(self.fresh()),
@@ -553,17 +360,6 @@ impl Builder {
                 .filter_map(|frame| frame.step.clone())
                 .chain([step.clone()])
                 .collect();
-            let census = match &self.paths {
-                Paths::Kept {
-                    valued, carried, ..
-                } => Some(Census::of(
-                    &step,
-                    &element.attributes,
-                    &Kept { valued, carried },
-                )),
-                Paths::Dropped => None,
-            };
-            self.census = census;
             self.raw.clear();
             self.raw.push_str(UTF_8_DECLARATION);
             let scope = self.in_scope(&element.declarations);
@@ -624,11 +420,6 @@ impl Builder {
 
     /// Whether the outermost unit ended here.
     fn close(&mut self) -> Result<bool> {
-        let value = self
-            .census
-            .as_ref()
-            .is_some_and(Census::wants_value)
-            .then(|| self.text.clone());
         self.flush()?;
         let Some(mut frame) = self.stack.pop() else {
             return Ok(false);
@@ -642,9 +433,6 @@ impl Builder {
                 self.unit_breaks.push(self.unit_text.len());
             }
             self.lift_text_content(&frame);
-            if let Some(census) = &mut self.census {
-                census.close(value.as_deref());
-            }
         }
         Ok(frame.unit && !self.inside_unit())
     }
@@ -674,40 +462,29 @@ pub(crate) fn lift_slice_breaking<'a>(
     unit: Option<&str>,
     breaking: &[String],
 ) -> Result<Lift<Box<dyn BufRead + 'a>>> {
-    lift_text(
-        crate::decode::decode(bytes)?,
-        unit,
-        breaking,
-        Paths::Dropped,
-    )
+    lift_text(crate::decode::decode(bytes)?, unit, breaking)
 }
 
 pub(crate) fn lift_text<'a>(
     text: Cow<'a, str>,
     unit: Option<&str>,
     breaking: &[String],
-    paths: Paths,
 ) -> Result<Lift<Box<dyn BufRead + 'a>>> {
     let reader: Box<dyn BufRead + 'a> = match text {
         Cow::Borrowed(text) => Box::new(Cursor::new(text.as_bytes())),
         Cow::Owned(text) => Box::new(Cursor::new(text.into_bytes())),
     };
-    Lift::new(reader, unit, breaking, paths)
+    Lift::new(reader, unit, breaking)
 }
 
 impl<R: BufRead> Lift<R> {
-    pub(crate) fn new(
-        reader: R,
-        unit: Option<&str>,
-        breaking: &[String],
-        paths: Paths,
-    ) -> Result<Self> {
+    pub(crate) fn new(reader: R, unit: Option<&str>, breaking: &[String]) -> Result<Self> {
         let mut reader = NsReader::from_reader(reader);
         reader.config_mut().expand_empty_elements = true;
         Ok(Self {
             reader,
             buffer: Vec::new(),
-            builder: Builder::new(unit.map(str::to_owned), breaking, paths)?,
+            builder: Builder::new(unit.map(str::to_owned), breaking)?,
             done: false,
         })
     }
@@ -734,7 +511,6 @@ impl<R: BufRead> Lift<R> {
                     let qname = String::from_utf8(start.name().as_ref().to_vec())?;
                     let type_iri = name(namespace.as_deref().unwrap_or(XYZ), &local)?;
                     let mut attributes = Vec::new();
-                    let kept = self.builder.keeps_paths();
                     let mut written = Vec::new();
                     let mut declarations = Vec::new();
                     for attribute in start.attributes() {
@@ -760,16 +536,7 @@ impl<R: BufRead> Lift<R> {
                         let raw = std::str::from_utf8(&attribute.value)?;
                         let value = quick_xml::escape::unescape(&normalise_attribute_value(raw))?
                             .into_owned();
-                        let step = kept.then(|| Step {
-                            local: local.to_owned(),
-                            namespace: namespace.clone(),
-                            position: 1,
-                        });
-                        attributes.push(Attribute {
-                            predicate,
-                            value,
-                            step,
-                        });
+                        attributes.push(Attribute { predicate, value });
                     }
                     self.builder.open(Element {
                         local: &local,
@@ -784,14 +551,10 @@ impl<R: BufRead> Lift<R> {
                 Event::End(_) => {
                     if self.builder.close()? {
                         let quads = std::mem::take(&mut self.builder.unit);
-                        let census = self.builder.census.take().unwrap_or_default();
                         return Ok(Some(Unit {
                             store: store_of(quads)?,
                             text: std::mem::take(&mut self.builder.raw),
                             selector: selector(&std::mem::take(&mut self.builder.unit_path)),
-                            occurrences: census.occurrences,
-                            values: census.values,
-                            standings: census.standings,
                         }));
                     }
                 }
@@ -854,10 +617,6 @@ impl<R: BufRead> super::Lift for Lift<R> {
 
     fn admits(&self, admission: &super::Admission) -> bool {
         admission.root.is_some() && self.builder.document_element == admission.root
-    }
-
-    fn has_document_element(&self) -> bool {
-        self.builder.document_element.is_some()
     }
 
     fn document_selector(&self, described: Option<&str>) -> String {

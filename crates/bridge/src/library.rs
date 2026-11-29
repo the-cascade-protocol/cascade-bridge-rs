@@ -299,19 +299,46 @@ impl Loaded {
         self.convert_with(document, ConvertOptions::default())
     }
 
-    /// Refuses a survey that could not be made of any document: the adapter names no accounting,
-    /// or `envelope` is none of its own. A host asks it before the first document, so a folder
-    /// with none to read is refused as one with many.
-    pub fn check_survey(&self, envelope: Option<&str>) -> Result<()> {
-        run::refuse_survey(&self.prepared, envelope).map(|_| ())
+    /// Refuses a survey that could not be made of any document: the adapter names no list of
+    /// carried fields, or no schema to read the types of its nodes from. A host asks it before
+    /// the first document, so a folder with none to read is refused as one with many.
+    pub fn check_survey(&self) -> Result<()> {
+        self.counting(true)
+            .map(|_| ())
+            .ok_or_else(|| match self.carried {
+                None => Error::adapter("the adapter names no list of carried fields (bridge:carriedFields), which a survey counts against"),
+                Some(_) => Error::adapter("the adapter has no schema to read the types of its nodes from"),
+            })
     }
 
-    /// Reads each path of the document's records against the accounting, and adds what is held at
-    /// them to `into` as a document of that `name`; a document that cannot be read is listed there
-    /// as not read. It fails only where no survey can be made: the adapter names no accounting, or
-    /// the envelope the document names is none of its own.
+    /// Counts what the document holds that the adapter's list does not carry, as `convert` does,
+    /// and adds it to `into` as a document of that `name`; a document that cannot be read is
+    /// listed there as not read. It fails only where no survey can be made, as `check_survey`
+    /// says.
     pub fn survey(&self, into: &mut Survey, name: &str, document: &Document<'_>) -> Result<()> {
-        run::survey(&self.prepared, source(document), name, into)
+        let carried = self.counting(true);
+        let Some(carried) = carried else {
+            return self.check_survey();
+        };
+        if document.bytes.iter().all(u8::is_ascii_whitespace) {
+            into.not_read(name, "the file is empty");
+            return Ok(());
+        }
+        match self.count(carried, document) {
+            Ok(rows) => into.read(name, &rows),
+            Err(refused) => into.not_read(
+                name,
+                &match self.prepared.syntax {
+                    Syntax::Xml => {
+                        format!("it is not XML, the syntax this adapter reads: {refused}")
+                    }
+                    Syntax::Json => {
+                        format!("it is not JSON, the syntax this adapter reads: {refused}")
+                    }
+                },
+            ),
+        }
+        Ok(())
     }
 
     pub fn convert_with(
@@ -326,47 +353,42 @@ impl Loaded {
         Ok(conversion)
     }
 
+    /// The adapter's list, where it can be counted against: the adapter has a list and a schema
+    /// to type the document's nodes by.
+    fn counting(&self, asked: bool) -> Option<&Carried> {
+        let xsd = self.prepared.xml_source_schema();
+        self.carried
+            .as_ref()
+            .filter(|carried| asked && (carried.types().is_some() || xsd.is_some()))
+    }
+
+    /// Each place of a document the adapter's list does not carry.
+    fn count(&self, carried: &Carried, document: &Document<'_>) -> Result<Vec<NotCarried>> {
+        let text = self.prepared.syntax.decode(document.bytes)?;
+        match self.prepared.xml_source_schema() {
+            Some(xsd) => carried.not_carried_xml(xsd, &text),
+            None => Ok(carried.not_carried(&json::parse(&text)?)),
+        }
+    }
+
     /// Each place of a document the adapter's list does not carry, where the options ask and the
-    /// adapter has a list and a source schema to type the document's nodes by.
+    /// adapter has a list and a schema to type the document's nodes by.
     fn not_carried(
         &self,
         document: &Document<'_>,
         options: ConvertOptions,
         profile: &Profile,
     ) -> Result<Option<Vec<NotCarried>>> {
-        let xsd = self.prepared.xml_source_schema();
-        let Some(carried) = self
-            .carried
-            .as_ref()
-            .filter(|carried| options.not_carried && (carried.types().is_some() || xsd.is_some()))
-        else {
+        let Some(carried) = self.counting(options.not_carried) else {
             return Ok(None);
         };
         let rows = profile
-            .during(Stage::NotCarried, || -> Result<Vec<NotCarried>> {
-                let text = self.prepared.syntax.decode(document.bytes)?;
-                match xsd {
-                    Some(xsd) => carried.not_carried_xml(xsd, &text),
-                    None => Ok(carried.not_carried(&json::parse(&text)?)),
-                }
-            })
+            .during(Stage::NotCarried, || self.count(carried, document))
             .explained_by(ErrorKind::Document)?;
         match profile.watch.outgrown_by_its_end() {
             Some(outgrown) => Err(outgrown),
             None => Ok(Some(rows)),
         }
-    }
-
-    /// Each occurrence of a path the accounting says is carried that a conversion of the
-    /// document owes and neither writes nor reports: what `test` fails an entry for.
-    pub fn unmet(&self, document: &Document<'_>, options: ConvertOptions) -> Result<Vec<String>> {
-        let run = run::convert_with(
-            &self.prepared,
-            source(document),
-            &Profile::new(options.executor, false, options.budgets),
-            Asked::ALL,
-        )?;
-        Ok(run.unmet.iter().map(ToString::to_string).collect())
     }
 
     pub fn convert_profiled(
@@ -456,8 +478,8 @@ impl Conversion {
         self.serialised(|| Ok(serialise(&self.quads, format, &self.prefixes)?.into_bytes()))
     }
 
-    /// The findings the convert asked for; `None` where it asked for neither the findings nor the
-    /// census, or the graph went unvalidated. Every IRI the file standing at `relative_to` can name
+    /// The findings the convert asked for; `None` where it did not ask, or the graph went
+    /// unvalidated. Every IRI the file standing at `relative_to` can name
     /// relative to itself is named that way.
     pub fn findings(&self, format: Format, relative_to: Option<&str>) -> Result<Option<Vec<u8>>> {
         let Some(findings) = &self.findings else {
@@ -511,15 +533,13 @@ impl Conversion {
     }
 }
 
-/// `findings` asks for every finding but the census, and `census` for the census; `not_carried`
-/// asks for the count of what the adapter's list of carried fields does not carry. None is asked
-/// for by default.
+/// `findings` asks for the findings; `not_carried` asks for the count of what the adapter's list
+/// of carried fields does not carry. Neither is asked for by default.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ConvertOptions {
     pub executor: Executor,
     pub budgets: Budgets,
     pub findings: bool,
-    pub census: bool,
     pub not_carried: bool,
 }
 
@@ -527,8 +547,6 @@ impl ConvertOptions {
     fn asked(self) -> Asked {
         Asked {
             findings: self.findings,
-            census: self.census,
-            owed: false,
         }
     }
 }
@@ -545,9 +563,6 @@ pub struct TestEntry {
     pub name: String,
     pub outcome: Outcome,
     pub description: String,
-    /// Each occurrence of a path the accounting says is carried that the entry's conversions
-    /// owed and did not meet, in full; the description samples them.
-    pub unmet: Vec<String>,
     pub elapsed: Duration,
 }
 
@@ -594,7 +609,6 @@ pub fn test(
                 name: result.name,
                 outcome: result.outcome,
                 description: result.description,
-                unmet: result.unmet,
                 elapsed: result.elapsed,
             })
             .collect(),

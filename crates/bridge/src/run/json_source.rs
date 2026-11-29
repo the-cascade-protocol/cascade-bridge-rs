@@ -282,7 +282,7 @@ mod tests {
                 assert_eq!(conversion.detected, Some(true));
                 assert_eq!(
                     selectors(&conversion.findings),
-                    ["\"/extra\"", "\"/extra/a\"", "\"/items/1\"", "\"/title\""]
+                    ["\"/items/1\"", "\"/title\""]
                 );
             }
 
@@ -292,10 +292,6 @@ mod tests {
                 assert_eq!(conversion.units, 1);
                 let selectors = selectors(&conversion.findings);
                 assert!(selectors.contains(&"\"\"".to_owned()), "{selectors:?}");
-                assert!(
-                    selectors.contains(&"\"/items/1/extra\"".to_owned()),
-                    "{selectors:?}"
-                );
             }
         }
     }

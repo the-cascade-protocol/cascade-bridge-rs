@@ -3,9 +3,8 @@ mod common;
 use cascade_bridge::oxrdf::Term;
 use cascade_bridge::oxrdfio::{self, RdfFormat};
 use common::{
-    a_folder_of_three_documents, an_adapter_with_a_list, an_xml_adapter_with_a_list, canonical,
-    canonical_lines, copied_to, map_of, names, outcomes, owing_a_title, quads, read_at_its_own_iri,
-    results, scratch, tiny, tiny_without_accounting, vocabularies,
+    an_adapter_with_a_list, an_xml_adapter_with_a_list, canonical, canonical_lines, copied_to,
+    map_of, names, outcomes, quads, read_at_its_own_iri, results, scratch, tiny, vocabularies,
     A_DOCUMENT_THE_LIST_LEAVES_SOME_OF, BASE, COVERAGE_OF_AN_ADAPTER_WITH_A_LIST,
     COVERAGE_OF_AN_XML_ADAPTER_WITH_A_LIST, MAX_LENGTH, NOT_CARRIED_OF_A_DOCUMENT,
 };
@@ -22,12 +21,11 @@ const SH: &str = "http://www.w3.org/ns/shacl#";
 /// The tiny adapter's gap scheme names its gaps here.
 const GAPS: &str = "urn:example:catalog#";
 
-const ENTRIES: [(&str, &str); 8] = [
+const ENTRIES: [(&str, &str); 7] = [
     ("pass", "passed"),
     ("graph-fail", "failed"),
     ("findings-fail", "failed"),
     ("findings-repeated", "passed"),
-    ("census", "passed"),
     ("shapes", "passed"),
     ("input-only", "cantTell"),
     ("dataset", "untested"),
@@ -462,41 +460,6 @@ mod converting_a_document {
         }
     }
 
-    /// with `--owed`
-    mod with_owed {
-        use super::*;
-
-        /// lists each occurrence of a carried path the conversion owes and neither writes nor
-        /// reports, in place of the graph
-        #[test]
-        fn lists_each_occurrence_of_a_carried_path_the_conversion_owes_and_neither_writes_nor_reports(
-        ) {
-            let scratch = scratch();
-            let adapter = scratch.path().join("tiny-adapter");
-            owing_a_title(&adapter);
-            let document = adapter.join("fixtures/in/two.xml");
-            let run = cascade_bridge(&[
-                "convert",
-                &adapter.to_string_lossy(),
-                &document.to_string_lossy(),
-                "--owed",
-            ]);
-            succeeded(&run);
-            let said = String::from_utf8_lossy(&run.stdout);
-            let lines: Vec<&str> = said.lines().collect();
-            assert_eq!(lines.len(), 2, "{said}");
-            assert!(
-                lines[0].starts_with("Owed     ") && lines[0].ends_with("two.xml  1 unmet"),
-                "{said}"
-            );
-            assert_eq!(
-                lines[1],
-                "  /item/title at \"/catalog/item[1]/title[1]\": no urn:example:catalog#title on \
-                 its urn:example:catalog#Item is written, and no finding is about it"
-            );
-        }
-    }
-
     /// with `--time-budget-seconds <n>`
     mod with_time_budget_seconds {
         use super::*;
@@ -609,6 +572,39 @@ mod writing_findings {
         String::from_utf8(std::fs::read(&written).expect("the written rows")).expect("utf-8")
     }
 
+    fn rows_written_for_notes_counted_twice(input: &str) -> String {
+        let scratch = scratch();
+        let adapter = scratch.path().join("adapter");
+        copied_to(&tiny(), &adapter);
+        let query = adapter.join("mapping/item-note-findings.rq");
+        let text = std::fs::read_to_string(&query).expect("the note query");
+        let ends = "sh:resultSeverity sh:Info .\n}";
+        assert!(
+            text.contains(ends),
+            "the note query ends as the rewrite expects"
+        );
+        std::fs::write(
+            &query,
+            text.replace(
+                ends,
+                "sh:resultSeverity sh:Info ;\n    <https://ns.cascadeprotocol.org/cascade#occurrenceCount> 2 .\n}",
+            ),
+        )
+        .expect("the rewritten query");
+        let written = scratch.path().join("rows.tsv");
+        let run = cascade_bridge(&[
+            "convert",
+            &adapter.to_string_lossy(),
+            &adapter.join("fixtures/in").join(input).to_string_lossy(),
+            "--vocabularies",
+            &vocabularies().to_string_lossy(),
+            "--finding-rows",
+            &written.to_string_lossy(),
+        ]);
+        succeeded(&run);
+        String::from_utf8(std::fs::read(&written).expect("the written rows")).expect("utf-8")
+    }
+
     /// writes one sorted row for each finding with `--finding-rows <file>`, in the form a test names as its expected findings
     #[test]
     fn writes_one_sorted_row_for_each_finding_with_finding_rows() {
@@ -616,7 +612,7 @@ mod writing_findings {
         assert_eq!(
             rows_written_for("two.xml"),
             format!(
-                "?body\t?record\t?at\t?value\n{body}itemHasNoTitle>\t\"/catalog/item[2]\"\t\t\n{body}noteHasNoTerm>\t\"/catalog/item[1]\"\t\"note[1]\"\t\n{body}noteHasNoTerm>\t\"/catalog/item[1]\"\t\"note[1]\"\t\"/item/note\"\n"
+                "?body\t?record\t?at\t?value\n{body}itemHasNoTitle>\t\"/catalog/item[2]\"\t\t\n{body}noteHasNoTerm>\t\"/catalog/item[1]\"\t\"note[1]\"\t\n"
             )
         );
     }
@@ -624,13 +620,13 @@ mod writing_findings {
     /// adds the count column only where a finding carries a count
     #[test]
     fn adds_the_count_column_only_where_a_finding_carries_a_count() {
-        let rows = rows_written_for("order.xml");
+        let rows = rows_written_for_notes_counted_twice("order.xml");
         assert!(
             rows.starts_with("?body\t?record\t?at\t?value\t?count\n"),
             "{rows}"
         );
         assert!(
-            rows.contains("\"note[1]\"\t\"/item/note\"\t2\n"),
+            rows.contains("\"note[1]\"\t\t2\n"),
             "the finding that carries a count: {rows}"
         );
         assert!(!rows_written_for("two.xml").contains("?count"));
@@ -1027,27 +1023,6 @@ mod validating_against_the_vocabulary {
 mod running_an_adapters_tests {
     use super::*;
 
-    /// with `--owed`, lists every occurrence an entry failed for, one per line, after the entries
-    #[test]
-    fn with_owed_lists_every_occurrence_an_entry_failed_for_one_per_line_after_the_entries() {
-        let scratch = scratch();
-        let adapter = scratch.path().join("tiny-adapter");
-        owing_a_title(&adapter);
-        let run = cascade_bridge(&[
-            "test",
-            &adapter.to_string_lossy(),
-            "--vocabularies",
-            &vocabularies().to_string_lossy(),
-            "--owed",
-        ]);
-        let stdout = String::from_utf8_lossy(&run.stdout);
-        assert_eq!(run.status.code(), Some(1), "{stdout}");
-        let owed = "Owed     input-only  /item/title at \"/catalog/item[1]/title[1]\": no \
-                    urn:example:catalog#title on its urn:example:catalog#Item is written, and \
-                    no finding is about it";
-        assert!(stdout.lines().any(|line| line == owed), "{stdout}");
-    }
-
     /// prints the adapter, then this Bridge and its version, before any entry
     #[test]
     fn prints_the_adapter_then_this_bridge_and_its_version_before_any_entry() {
@@ -1092,7 +1067,7 @@ mod running_an_adapters_tests {
         let stdout = String::from_utf8_lossy(&run.stdout);
         assert_eq!(
             stdout.lines().last(),
-            Some("4 passed, 2 failed, 1 cantTell, 1 untested"),
+            Some("3 passed, 2 failed, 1 cantTell, 1 untested"),
             "the entry whose expected findings only the vocabulary draws passes: {stdout}"
         );
     }
@@ -1178,188 +1153,99 @@ mod running_an_adapters_tests {
     }
 }
 
-fn surveyed(folder: &std::path::Path, flags: &[&str]) -> std::process::Output {
-    let mut arguments = vec![
-        "survey".to_owned(),
-        adapter(),
-        folder.to_string_lossy().into_owned(),
-    ];
-    arguments.extend(flags.iter().map(|flag| (*flag).to_owned()));
-    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    cascade_bridge(&arguments)
-}
-
-fn survey_row(documents: usize, occurrences: usize, rest: &str) -> String {
-    format!("  {documents:>8}  {occurrences:>8}  {rest}")
-}
-
-fn tsv_lines(path: &std::path::Path) -> Vec<String> {
-    std::fs::read_to_string(path)
-        .expect("the written TSV")
-        .lines()
-        .map(str::to_owned)
-        .collect()
-}
-
-const SURVEY_TSV_HEADER: &str = "kind\tpath\tverdict\tgap\treason\tdocuments\toccurrences\tforms";
-
 /// Surveying a folder of documents with an adapter · cascade-bridge survey
 ///
-/// `survey` lifts every document of a folder and reads each path in them against the adapter's
-/// accounting, converting none. It prints the paths no entry names, the paths whose entry says no
-/// Cascade term carries them, and the paths whose entry says they are left out on purpose, each
-/// ranked by how many documents hold it, and lists each file it could not read. It exits 0 once the
-/// adapter was read, and 2 where it was not.
+/// `survey` counts every document of a folder as `convert --not-carried` counts one, converting
+/// none, and prints each place the adapter's list of carried fields does not carry, summed over
+/// the folder and ranked by how many documents hold it, and lists each file it could not read. It
+/// exits 0 once the adapter was read, and 2 where it was not.
 mod surveying_a_folder {
     use super::*;
 
+    fn surveyed_with_a_list(folder: &std::path::Path) -> std::process::Output {
+        let adapter = scratch();
+        an_adapter_with_a_list(adapter.path());
+        cascade_bridge(&[
+            "survey",
+            &adapter.path().to_string_lossy(),
+            &folder.to_string_lossy(),
+        ])
+    }
+
     #[test]
-    fn ranks_each_path_under_its_verdict_by_the_documents_that_hold_it() {
-        let folder = a_folder_of_three_documents();
-        let run = surveyed(folder.path(), &[]);
-        let stdout = String::from_utf8_lossy(&run.stdout);
+    fn sums_the_places_the_list_does_not_carry_over_the_documents_of_a_folder() {
+        let folder = scratch();
+        for name in ["one.json", "two.json"] {
+            std::fs::write(folder.path().join(name), A_DOCUMENT_THE_LIST_LEAVES_SOME_OF)
+                .expect("a document");
+        }
+        std::fs::write(
+            folder.path().join("three.json"),
+            r#"{"resourceType": "AllergyIntolerance", "code": {"text": "Latex"}}"#,
+        )
+        .expect("a document");
+        let run = surveyed_with_a_list(folder.path());
+        succeeded(&run);
         assert_eq!(
-            run.status.code(),
-            Some(0),
-            "{stdout}{}",
-            String::from_utf8_lossy(&run.stderr)
+            String::from_utf8_lossy(&run.stdout),
+            "?place\t?documents\t?count\t?firstDocument\nAllergyIntolerance/onsetString\t2\t2\tone.json\n"
         );
-        let lines: Vec<&str> = stdout.lines().collect();
-        assert!(lines[0].starts_with("Adapter  "), "{stdout}");
-        let expected = [
-            "Documents  3 read, 1 not read, 3 record(s)".to_owned(),
-            "Columns    documents, occurrences, path".to_owned(),
-            "Counts     documents is how many files hold the path; occurrences is how many times it stands in all of them".to_owned(),
-            String::new(),
-            "Never decided: 1 path(s) no entry of the accounting covers".to_owned(),
-            survey_row(2, 3, "/item/novelty"),
-            String::new(),
-            "No term yet: 1 path(s) whose entry says no Cascade term carries them".to_owned(),
-            survey_row(2, 2, "/item/note  gap ex:noteHasNoTerm"),
-            String::new(),
-            "Left out on purpose: 1 path(s) whose entry says they are not carried".to_owned(),
-            survey_row(
-                1,
-                1,
-                "/item/@internal  because An exporter's own marker is not data about the item.",
-            ),
-            String::new(),
-            "Not read: 1 document(s)".to_owned(),
-        ];
-        assert_eq!(lines[1..=expected.len()], expected, "{stdout}");
-        assert_eq!(lines.len(), expected.len() + 2, "{stdout}");
+    }
+
+    #[test]
+    fn lists_a_file_it_could_not_read_after_the_rows() {
+        let folder = scratch();
+        std::fs::write(
+            folder.path().join("a.json"),
+            A_DOCUMENT_THE_LIST_LEAVES_SOME_OF,
+        )
+        .expect("a document");
+        std::fs::write(folder.path().join("broken.json"), "not a document").expect("a file");
+        std::fs::write(folder.path().join("empty.json"), "").expect("a file");
+        let run = surveyed_with_a_list(folder.path());
+        succeeded(&run);
+        let stdout = String::from_utf8_lossy(&run.stdout);
         assert!(
-            lines[expected.len() + 1].starts_with("  broken.xml  "),
+            stdout.starts_with(
+                "?place\t?documents\t?count\t?firstDocument\nAllergyIntolerance/onsetString\t1\t1\ta.json\n\nNot read: 2 document(s)\n  broken.json  it is not JSON, the syntax this adapter reads"
+            ),
+            "{stdout}"
+        );
+        assert!(
+            stdout.contains("  empty.json  the file is empty"),
             "{stdout}"
         );
     }
 
     #[test]
-    fn writes_every_path_it_saw_to_the_tsv_file_whatever_its_verdict() {
-        let folder = a_folder_of_three_documents();
-        let out = scratch();
-        let tsv = out.path().join("survey.tsv");
-        let run = surveyed(folder.path(), &["--tsv", &tsv.to_string_lossy()]);
-        assert_eq!(
-            run.status.code(),
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&run.stderr)
-        );
-        assert_eq!(
-            tsv_lines(&tsv),
-            [
-                SURVEY_TSV_HEADER,
-                "\t/item/@id\tcarried\t\t\t3\t3\t",
-                "\t/item/title\tcarried\t\t\t3\t3\t",
-                "\t/item/novelty\tneverDecided\t\t\t2\t3\t",
-                "\t/item/note\tnoHome\turn:example:catalog#noteHasNoTerm\t\t2\t2\t",
-                "\t/item/@internal\tignored\t\tAn exporter's own marker is not data about the item.\t1\t1\t",
-            ]
-        );
-    }
-
-    #[test]
-    fn narrows_to_the_paths_under_a_path_step_by_step_and_to_a_record_kind() {
-        let folder = a_folder_of_three_documents();
-        let out = scratch();
-        let tsv = out.path().join("narrowed.tsv");
-        let tsv_path = tsv.to_string_lossy().into_owned();
-        let under = |path: &str| {
-            let run = surveyed(folder.path(), &["--tsv", &tsv_path, "--under", path]);
-            assert_eq!(run.status.code(), Some(0), "--under {path}");
-            tsv_lines(&tsv)
-                .into_iter()
-                .skip(1)
-                .map(|row| row.split('\t').nth(1).unwrap_or_default().to_owned())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(under("/item/note"), ["/item/note"]);
-        assert_eq!(under("/item/no"), Vec::<String>::new());
-        assert_eq!(under("/item").len(), 5);
-        let run = surveyed(
-            folder.path(),
-            &["--tsv", &tsv_path, "--kind", "Observation"],
-        );
-        assert_eq!(run.status.code(), Some(0));
-        assert_eq!(tsv_lines(&tsv), [SURVEY_TSV_HEADER]);
-    }
-
-    #[test]
-    fn exits_2_for_an_adapter_with_no_accounting_though_no_document_is_read() {
-        let adapter = scratch();
-        tiny_without_accounting(adapter.path());
+    fn prints_the_header_alone_for_an_empty_folder() {
         let folder = scratch();
-        let run = cascade_bridge(&[
-            "survey",
-            &adapter.path().to_string_lossy(),
-            &folder.path().to_string_lossy(),
-        ]);
+        let run = surveyed_with_a_list(folder.path());
+        succeeded(&run);
+        assert_eq!(
+            String::from_utf8_lossy(&run.stdout),
+            "?place\t?documents\t?count\t?firstDocument\n"
+        );
+    }
+
+    #[test]
+    fn exits_2_for_an_adapter_with_no_list_of_carried_fields_though_no_document_is_read() {
+        let folder = scratch();
+        let run = cascade_bridge(&["survey", &adapter(), &folder.path().to_string_lossy()]);
         assert_eq!(run.status.code(), Some(2));
         assert!(run.stdout.is_empty());
         assert!(
-            String::from_utf8_lossy(&run.stderr).contains("bridge:sourceAccounting"),
+            String::from_utf8_lossy(&run.stderr).contains("bridge:carriedFields"),
             "{}",
             String::from_utf8_lossy(&run.stderr)
         );
-    }
-
-    #[test]
-    fn exits_2_for_an_envelope_the_adapter_does_not_declare_though_no_document_is_read() {
-        let folder = scratch();
-        let run = surveyed(folder.path(), &["--envelope", "#nope"]);
-        assert_eq!(run.status.code(), Some(2));
-        assert!(run.stdout.is_empty());
-        assert!(
-            String::from_utf8_lossy(&run.stderr).contains("declares no envelope"),
-            "{}",
-            String::from_utf8_lossy(&run.stderr)
-        );
-    }
-
-    #[test]
-    fn says_no_document_was_read_and_prints_each_section_empty_for_an_empty_folder() {
-        let folder = scratch();
-        let run = surveyed(folder.path(), &[]);
-        assert_eq!(run.status.code(), Some(0));
-        let stdout = String::from_utf8_lossy(&run.stdout);
-        let lines: Vec<&str> = stdout.lines().skip(1).collect();
-        assert_eq!(lines[0], "Documents  0 read, 0 not read, 0 record(s)");
-        assert!(lines.contains(&"No document was read."), "{stdout}");
-        for section in [
-            "Never decided: 0 path(s) no entry of the accounting covers",
-            "No term yet: 0 path(s) whose entry says no Cascade term carries them",
-            "Left out on purpose: 0 path(s) whose entry says they are not carried",
-        ] {
-            assert!(lines.contains(&section), "{stdout}");
-        }
     }
 
     #[test]
     fn exits_2_naming_the_folder_when_it_cannot_be_read() {
         let folder = scratch();
         let absent = folder.path().join("no-such-folder");
-        let run = surveyed(&absent, &[]);
+        let run = surveyed_with_a_list(&absent);
         assert_eq!(run.status.code(), Some(2));
         assert!(run.stdout.is_empty());
         assert!(

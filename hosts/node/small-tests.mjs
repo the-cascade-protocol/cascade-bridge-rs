@@ -195,7 +195,7 @@ function run(document, envelope, facts) {
         bytes: folder.read(facts),
       },
     },
-    { format: "ntriples", findings: true, census: true, findingRows: true },
+    { format: "ntriples", findings: true, findingRows: true },
   );
   const made = nodes(new TextDecoder().decode(conversion.graph));
   const get = (id) => made.get(id) ?? {};

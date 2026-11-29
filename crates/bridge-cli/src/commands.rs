@@ -2,24 +2,23 @@ use crate::folder::{listed, Folder, Inputs};
 use crate::iri::file_iri;
 use cascade_bridge::{
     describe, load, load_skipping, test, Budgets, ConvertOptions, Description, Document, Executor,
-    Facts, Format, Narrowing, Outcome, Skip, Stage, StageTime, Survey, TestOptions, NAME, VERSION,
+    Facts, Format, Outcome, Skip, Stage, StageTime, Survey, TestOptions, NAME, VERSION,
 };
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: cascade-bridge test <adapter-dir> [--vocabularies <directory>] [--earl <out.ttl>] [--fallbacks <out.json>] [--datasets] [--executor compiled|spareval|both] [--memory-budget-mib <1-3072>] [--time-budget-seconds <n>] [--owed]
-       cascade-bridge convert <adapter-dir> <document> [--envelope <iri>] [--facts <file>] [--vocabularies <directory>] [--out <file>] [--findings <file>] [--finding-rows <file>] [--not-carried <file>] [--format turtle|ntriples] [--executor compiled|spareval|both] [--memory-budget-mib <1-3072>] [--time-budget-seconds <n>] [--profile] [--skip schema|shapes|findings] [--owed]
+const USAGE: &str = "usage: cascade-bridge test <adapter-dir> [--vocabularies <directory>] [--earl <out.ttl>] [--fallbacks <out.json>] [--datasets] [--executor compiled|spareval|both] [--memory-budget-mib <1-3072>] [--time-budget-seconds <n>]
+       cascade-bridge convert <adapter-dir> <document> [--envelope <iri>] [--facts <file>] [--vocabularies <directory>] [--out <file>] [--findings <file>] [--finding-rows <file>] [--not-carried <file>] [--format turtle|ntriples] [--executor compiled|spareval|both] [--memory-budget-mib <1-3072>] [--time-budget-seconds <n>] [--profile] [--skip schema|shapes|findings]
        cascade-bridge explain <adapter-dir> [--vocabularies <directory>]
-       cascade-bridge survey <adapter-dir> <folder> [--envelope <iri>] [--tsv <file>] [--kind <kind>] [--under <path>]
+       cascade-bridge survey <adapter-dir> <folder>
        cascade-bridge coverage <adapter-dir>
        cascade-bridge library <calls file> <results directory>
 
 --skip is for measuring only: the run leaves out the source schema check, the output shapes check or the findings queries, and its conversion is not a validated one.
 --finding-rows writes the findings --findings writes as the rows a conversion test names as its expected findings: one sorted line each, the count column only where a finding carries a count.
 --not-carried writes as TSV each place of the document the adapter's list of carried fields does not carry, with how many nodes stand there and the address of the first, a JSON Pointer or an XPath: ?place, ?count, ?first. An adapter with no list gives the header alone.
---owed lists each occurrence of a path the accounting says is carried, or whose gap the adapter reports, that a conversion owes and neither writes nor reports, one per line: after test's entries, every one an entry failed for; in place of convert's graph, the document's.
-survey converts nothing: it lifts each file directly in <folder> and reads each path of its records against the adapter's accounting, then prints the paths no entry covers, the paths whose entry says no Cascade term carries them, and the paths whose entry says they are left out on purpose, ranked by the documents that hold each, and lists each file it could not read. A path is a place: one written in a bare record and in an envelope's content member is one row, saying the forms it was written in. --tsv writes every place it saw to <file>, the forms as its last column; --kind keeps one record kind; --under keeps a place and the places below it; --envelope reads every document in that envelope. It exits 0 once the adapter was read, and 2 where it was not, an empty folder included.
+survey converts nothing: it counts each file directly in <folder>, a subfolder being skipped, as --not-carried counts a document, and prints as TSV each place the adapter's list of carried fields does not carry, summed over the folder and most documents first: ?place, ?documents (how many documents hold it), ?count (how many nodes stand there in all of them) and ?firstDocument. It then lists each file it could not read. It exits 0 once the adapter was read, and 2 where it was not, an adapter with no list of carried fields or an empty folder included.
 coverage converts nothing and reads no document: it prints as TSV what the adapter's list of carried fields does not cover of its source schema, ?list being not-carried (a field of a type the list names that no line carries, one row for a field with fields of its own), type-not-named (a type a node can state that the list has no line of) or not-in-schema (a line the schema does not define).";
 
 fn memory_budget(mebibytes: &str) -> Option<usize> {
@@ -44,7 +43,6 @@ struct Test {
     datasets: bool,
     executor: Executor,
     budgets: Budgets,
-    owed: bool,
 }
 
 struct Convert {
@@ -62,7 +60,6 @@ struct Convert {
     budgets: Budgets,
     profile: bool,
     skip: Vec<Skip>,
-    owed: bool,
 }
 
 impl Convert {
@@ -71,7 +68,6 @@ impl Convert {
             executor: self.executor,
             budgets: self.budgets,
             findings: self.findings.is_some() || self.finding_rows.is_some(),
-            census: self.findings.is_some() || self.finding_rows.is_some(),
             not_carried: self.not_carried.is_some(),
         }
     }
@@ -85,10 +81,6 @@ struct Explain {
 struct Surveying {
     directory: String,
     folder: String,
-    envelope: Option<String>,
-    tsv: Option<String>,
-    kind: Option<String>,
-    under: Option<String>,
 }
 
 enum Command {
@@ -112,12 +104,10 @@ fn parse(argv: impl IntoIterator<Item = String>) -> Option<Command> {
                 datasets: false,
                 executor: Executor::default(),
                 budgets: Budgets::default(),
-                owed: false,
             };
             while let Some(flag) = argv.next() {
                 match flag.as_str() {
                     "--vocabularies" => arguments.vocabularies = Some(argv.next()?),
-                    "--owed" => arguments.owed = true,
                     "--earl" => arguments.earl = Some(argv.next()?),
                     "--fallbacks" => arguments.fallbacks = Some(argv.next()?),
                     "--datasets" => arguments.datasets = true,
@@ -149,7 +139,6 @@ fn parse(argv: impl IntoIterator<Item = String>) -> Option<Command> {
                 budgets: Budgets::default(),
                 profile: false,
                 skip: Vec::new(),
-                owed: false,
             };
             while let Some(flag) = argv.next() {
                 match flag.as_str() {
@@ -170,7 +159,6 @@ fn parse(argv: impl IntoIterator<Item = String>) -> Option<Command> {
                     }
                     "--profile" => arguments.profile = true,
                     "--skip" => arguments.skip.push(Skip::named(&argv.next()?)?),
-                    "--owed" => arguments.owed = true,
                     _ => return None,
                 }
             }
@@ -190,24 +178,11 @@ fn parse(argv: impl IntoIterator<Item = String>) -> Option<Command> {
             Some(Command::Explain(arguments))
         }
         "survey" => {
-            let mut arguments = Surveying {
+            let arguments = Surveying {
                 directory: argv.next()?,
                 folder: argv.next()?,
-                envelope: None,
-                tsv: None,
-                kind: None,
-                under: None,
             };
-            while let Some(flag) = argv.next() {
-                match flag.as_str() {
-                    "--envelope" => arguments.envelope = Some(argv.next()?),
-                    "--tsv" => arguments.tsv = Some(argv.next()?),
-                    "--kind" => arguments.kind = Some(argv.next()?),
-                    "--under" => arguments.under = Some(argv.next()?),
-                    _ => return None,
-                }
-            }
-            Some(Command::Survey(arguments))
+            argv.next().is_none().then_some(Command::Survey(arguments))
         }
         "coverage" => {
             let command = Command::Coverage {
@@ -342,14 +317,6 @@ fn run_test(arguments: &Test) -> Result<u8, String> {
             entry.description,
         );
     }
-    if arguments.owed {
-        said.push('\n');
-        for entry in &report.entries {
-            for line in &entry.unmet {
-                let _ = writeln!(said, "Owed     {}  {line}", entry.name);
-            }
-        }
-    }
     let outcomes: Vec<Outcome> = report.entries.iter().map(|entry| entry.outcome).collect();
     let _ = writeln!(said, "\n{}", tally(&outcomes));
     out(said.as_bytes())?;
@@ -440,8 +407,8 @@ fn explain(arguments: &Explain) -> Result<u8, String> {
     Ok(0)
 }
 
-/// What a survey leaves unloaded: it lifts and reads the accounting, and checks and maps nothing.
-const SURVEY_SKIPS: [Skip; 3] = [Skip::Schema, Skip::Shapes, Skip::Findings];
+/// What a survey leaves unloaded: it counts what a list does not carry, and checks and maps nothing.
+const SURVEY_SKIPS: [Skip; 2] = [Skip::Shapes, Skip::Findings];
 
 fn read_with_iri(path: &std::path::Path) -> Result<(Vec<u8>, String), String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
@@ -454,14 +421,7 @@ fn survey(arguments: &Surveying) -> Result<u8, String> {
     inputs.adapter = inputs.adapter.with_every_file()?;
     let loaded =
         inputs.complete(|adapter, vocabulary| load_skipping(adapter, vocabulary, &SURVEY_SKIPS))?;
-    let envelope = arguments
-        .envelope
-        .as_deref()
-        .map(|named| crate_named(&inputs.adapter.iri, named))
-        .transpose()?;
-    loaded
-        .check_survey(envelope.as_deref())
-        .map_err(|e| e.to_string())?;
+    loaded.check_survey().map_err(|e| e.to_string())?;
     let mut surveyed = Survey::new();
     for file in listed(&arguments.folder)? {
         if file.linked {
@@ -478,29 +438,14 @@ fn survey(arguments: &Surveying) -> Result<u8, String> {
         let document = Document {
             iri: &iri,
             bytes: &bytes,
-            envelope: envelope.as_deref(),
+            envelope: None,
             facts: None,
         };
         loaded
             .survey(&mut surveyed, &file.name, &document)
             .map_err(|e| e.to_string())?;
     }
-    let report = surveyed.report(&Narrowing {
-        kind: arguments.kind.clone(),
-        under: arguments.under.clone(),
-    });
-    if let Some(path) = &arguments.tsv {
-        written(path, report.tsv().as_bytes())?;
-    }
-    let mut said = format!(
-        "{}\n{}",
-        adapter_line(loaded.identifier(), loaded.iri()),
-        report.text()
-    );
-    if let Some(path) = &arguments.tsv {
-        let _ = writeln!(said, "TSV      {path}");
-    }
-    out(said.as_bytes())?;
+    out(surveyed.tsv().as_bytes())?;
     Ok(0)
 }
 
@@ -574,17 +519,6 @@ fn convert(arguments: &Convert) -> Result<u8, String> {
         envelope: envelope.as_deref(),
         facts: facts.as_ref().map(|(iri, bytes)| Facts { iri, bytes }),
     };
-    if arguments.owed {
-        let unmet = loaded
-            .unmet(&document, arguments.options())
-            .map_err(|e| e.to_string())?;
-        let mut said = format!("Owed     {iri}  {} unmet\n", unmet.len());
-        for line in &unmet {
-            let _ = writeln!(said, "  {line}");
-        }
-        out(said.as_bytes())?;
-        return Ok(0);
-    }
     let converting = Instant::now();
     let conversion = if arguments.profile {
         let (conversion, queries) = loaded

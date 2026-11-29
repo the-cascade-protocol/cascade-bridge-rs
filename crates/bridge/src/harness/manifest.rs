@@ -45,7 +45,7 @@ struct Second {
     named: [&'static str; 3],
 }
 
-const SECONDS: [Second; 16] = [
+const SECONDS: [Second; 15] = [
     Second {
         file: fixtures::CRATE,
         written: r#""about": { "@id": "./" }"#,
@@ -87,17 +87,6 @@ const SECONDS: [Second; 16] = [
         doubled: r#""bridge:gapScheme": [{ "@id": "vocab/catalog-gaps.ttl" }, { "@id": "vocab/other-gaps.ttl" }]"#,
         times: 1,
         named: ["#gapScheme", "/catalog-gaps.ttl>", "/other-gaps.ttl>"],
-    },
-    Second {
-        file: fixtures::CRATE,
-        written: r#""bridge:sourceAccounting": { "@id": "vocab/catalog-accounting.ttl" }"#,
-        doubled: r#""bridge:sourceAccounting": [{ "@id": "vocab/catalog-accounting.ttl" }, { "@id": "vocab/other-accounting.ttl" }]"#,
-        times: 1,
-        named: [
-            "#sourceAccounting",
-            "/catalog-accounting.ttl>",
-            "/other-accounting.ttl>",
-        ],
     },
     Second {
         file: fixtures::CRATE,
@@ -145,7 +134,7 @@ const SECONDS: [Second; 16] = [
         file: MANIFEST,
         written: "bridge:envelope <../ro-crate-metadata.json#envelope-catalog>",
         doubled: "bridge:envelope <../ro-crate-metadata.json#envelope-catalog>, <../ro-crate-metadata.json#envelope-other>",
-        times: 8,
+        times: 7,
         named: ["#envelope ", "#envelope-catalog>", "#envelope-other>"],
     },
     Second {
@@ -157,10 +146,10 @@ const SECONDS: [Second; 16] = [
     },
     Second {
         file: MANIFEST,
-        written: "bridge:expectedFindings <findings/two.ttl> ]",
-        doubled: "bridge:expectedFindings <findings/two.ttl>, <findings/order.ttl> ]",
+        written: "bridge:expectedFindingRows <findings/two.tsv> ]",
+        doubled: "bridge:expectedFindingRows <findings/two.tsv>, <findings/order.tsv> ]",
         times: 2,
-        named: ["#expectedFindings", "findings/two.ttl>", "findings/order.ttl>"],
+        named: ["#expectedFindingRows", "findings/two.tsv>", "findings/order.tsv>"],
     },
 ];
 
@@ -261,7 +250,6 @@ mod tests {
                         ("graph-fail", "failed"),
                         ("findings-fail", "failed"),
                         ("findings-repeated", "passed"),
-                        ("census", "passed"),
                         ("shapes", "passed"),
                         ("input-only", "cantTell"),
                         ("dataset", "untested"),
@@ -275,7 +263,7 @@ mod tests {
                 assert_eq!(outcomes_of(&results).get("shapes"), Some(&"failed"));
                 let shapes = results.iter().find(|r| r.name == "shapes").expect("shapes");
                 assert!(
-                    shapes.description.contains("1 finding(s) missing"),
+                    shapes.description.contains("1 missing"),
                     "{}",
                     shapes.description
                 );
@@ -304,28 +292,25 @@ mod tests {
                 };
                 assert!(described("graph-fail").contains("graph differs: 1 missing, 1 extra"));
                 assert!(
-                    described("findings-fail").contains(
-                        "findings differ: 6 annotation(s) produced, 5 expected; 0 finding(s) missing, 1 extra"
-                    ),
+                    described("findings-fail")
+                        .contains("findings differ from the rows: 0 missing, 1 extra"),
                     "{}",
                     described("findings-fail")
                 );
                 // A finding carries no sentence, so the comparison names it by its body and address.
                 assert!(
-                    described("findings-fail").contains(
-                        "<http://www.w3.org/ns/oa#hasBody> <urn:example:catalog#noteHasNoTerm>"
-                    ),
+                    described("findings-fail").contains("noteHasNoTerm"),
                     "the finding that differs is not named by its body: {}",
                     described("findings-fail")
                 );
                 assert!(
-                    described("findings-fail").contains("\"/catalog/item[1]\""),
+                    described("findings-fail").contains("/catalog/item["),
                     "the finding that differs is not placed by its address: {}",
                     described("findings-fail")
                 );
                 assert!(!described("pass").contains("detect query is false"));
                 assert!(
-                    described("pass").contains("findings isomorphic (3 annotation(s))"),
+                    described("pass").contains("findings match the rows (2 row(s))"),
                     "{}",
                     described("pass")
                 );
@@ -461,7 +446,7 @@ mod tests {
                 let (results, report) = run_with(
                     r#"[ a bridge:IsomorphicConversionTest ; mf:name "anonymous" ;
              mf:action [ bridge:input <in/two.xml> ; bridge:facts <facts/catalog.ttl> ] ;
-             mf:result [ bridge:expectedGraph <expected/two.ttl> ; bridge:expectedFindings <findings/two.ttl> ] ]"#,
+             mf:result [ bridge:expectedGraph <expected/two.ttl> ; bridge:expectedFindingRows <findings/two.tsv> ] ]"#,
                 );
                 let outcomes: Vec<_> = results
                     .iter()
