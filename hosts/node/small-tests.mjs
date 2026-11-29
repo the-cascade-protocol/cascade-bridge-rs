@@ -135,8 +135,7 @@ export function convert(document, { at = "", envelope, facts } = {}) {
 }
 
 // Who the document is attributed to, and in what roles, from the node that wrote it (the source of the arrival).
-// Exported for the helper's own test.
-export function documentOf(get, arrival) {
+function documentOf(get, arrival) {
   const source = get(arrival["oa:hasSource"]?.[0]);
   const associations = (source["prov:wasGeneratedBy"] ?? [])
     .flatMap((id) => get(id)["prov:qualifiedAssociation"] ?? [])

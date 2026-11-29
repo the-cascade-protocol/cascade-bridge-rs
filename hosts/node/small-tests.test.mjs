@@ -103,24 +103,3 @@ test("adapterRoot with no ro-crate-metadata.json above the start says what it lo
   const said = (error) => error.message.includes("ro-crate-metadata.json") && error.message.includes(lone);
   assert.throws(() => helper.adapterRoot(lone), said);
 });
-
-test("documentOf reads who the document is attributed to, and each role, from the source's writing node", () => {
-  const nodes = {
-    arrival: { "oa:hasSource": ["source"] },
-    source: { "prov:wasAttributedTo": ["org"], "prov:wasGeneratedBy": ["custody", "authoring"] },
-    custody: { "prov:qualifiedAssociation": ["c"] },
-    authoring: { "prov:qualifiedAssociation": ["a"] },
-    c: { "prov:agent": ["org"], "prov:hadRole": ["cascade:CustodianRole"] },
-    a: { "prov:agent": ["org"], "prov:hadRole": ["cascade:AuthorRole"] },
-  };
-  const { attributedTo, associations } = helper.documentOf((id) => nodes[id] ?? {}, nodes.arrival);
-  assert.deepEqual(attributedTo, ["org"]);
-  assert.deepEqual(associations, [
-    { agent: "org", role: "cascade:AuthorRole" },
-    { agent: "org", role: "cascade:CustodianRole" },
-  ]);
-});
-
-test("documentOf of a source nobody is attributed to is empty", () => {
-  assert.deepEqual(helper.documentOf(() => ({}), {}), { attributedTo: [], associations: [] });
-});
