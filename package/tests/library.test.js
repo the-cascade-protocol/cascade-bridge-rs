@@ -33,16 +33,14 @@ test("loads the tiny adapter from a Map and converts a document", async () => {
   assert.match(new TextDecoder().decode(graph), /urn:example:item:1/);
 });
 
-test("returns the findings and the census only where asked, by two switches", async () => {
+test("returns the findings only where asked, by a switch that is true or false", async () => {
   const { Adapter } = await bridge();
   const adapter = Adapter.load({ iri: ADAPTER, files: toLoad() }, vocabulary);
-  const child = tiny.get("fixtures/in/unaccounted-child.xml");
-  const census = /SourcePathNotAccounted/;
-  const asked = (options) => new TextDecoder().decode(adapter.convert(document(child), options).findings);
-  assert.match(asked({ census: true }), census);
-  assert.doesNotMatch(asked({ findings: true }), census);
-  assert.match(asked({ findings: true, census: true }), census);
-  assert.throws(() => adapter.convert(document(child), { census: "yes" }), TypeError);
+  const note = /noteHasNoTerm/;
+  const asked = (options) => adapter.convert(document(two), options).findings;
+  assert.equal(asked({}), undefined);
+  assert.match(new TextDecoder().decode(asked({ findings: true })), note);
+  assert.throws(() => adapter.convert(document(two), { findings: "yes" }), TypeError);
 });
 
 test("returns no not-carried rows for an adapter with no list, and refuses a switch that is not true or false", async () => {
@@ -142,7 +140,7 @@ test("a budget that is not a whole number of MiB from 1 to 3072, or a positive t
 
 test("an adapter loaded for measurement leaves out what it is told to, and says so; a profiled convert times its stages", async () => {
   const { Adapter } = await bridge();
-  const asked = { findings: true, census: true };
+  const asked = { findings: true };
   const whole = Adapter.load({ iri: ADAPTER, files: toLoad() }, vocabulary).convert(document(two), asked);
   const measured = Adapter.loadForMeasurement({ iri: ADAPTER, files: toLoad() }, vocabulary, ["findings"]);
   const left = measured.convert(document(two), { profile: true, ...asked });

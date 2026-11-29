@@ -5,9 +5,8 @@ mod common;
 use cascade_bridge::oxrdf::Quad;
 use cascade_bridge::oxrdfio::RdfFormat;
 use common::{
-    a_folder_of_three_documents, an_adapter_with_a_list, an_xml_adapter_with_a_list, canonical,
-    canonical_lines, copied_to, map_of, names, outcomes, owing_a_title, read_at_its_own_iri,
-    results, scratch, tiny, tiny_without_accounting, vocabularies,
+    an_adapter_with_a_list, an_xml_adapter_with_a_list, canonical, canonical_lines, copied_to,
+    map_of, names, outcomes, read_at_its_own_iri, results, scratch, tiny, vocabularies,
     AN_XML_DOCUMENT_THE_LIST_LEAVES_SOME_OF, A_DOCUMENT_THE_LIST_LEAVES_SOME_OF, BASE,
     COVERAGE_OF_AN_ADAPTER_WITH_A_LIST, COVERAGE_OF_AN_XML_ADAPTER_WITH_A_LIST, MAX_LENGTH,
     NOT_CARRIED_OF_AN_XML_DOCUMENT, NOT_CARRIED_OF_A_DOCUMENT,
@@ -441,168 +440,67 @@ mod running_the_commands_on_node {
         }
     }
 
-    /// given a conversion that does not write what the accounting says it carries
-    mod given_a_conversion_that_does_not_write_what_the_accounting_says_it_carries {
-        use super::*;
-
-        /// fails the entry on both hosts
-        #[test]
-        fn fails_the_entry_on_both_hosts() {
-            let scratch = scratch();
-            let adapter = scratch.path().join("tiny-adapter");
-            owing_a_title(&adapter);
-            let adapter = adapter.to_string_lossy().into_owned();
-            let vocabularies = vocabularies().to_string_lossy().into_owned();
-            for (host, run) in [("native", native as fn(&[&str]) -> Output), ("node", node)] {
-                let report = scratch.path().join(format!("{host}.earl.ttl"));
-                let ran = run(&[
-                    "test",
-                    &adapter,
-                    "--vocabularies",
-                    &vocabularies,
-                    "--earl",
-                    &report.to_string_lossy(),
-                ]);
-                assert_eq!(
-                    ran.status.code(),
-                    Some(1),
-                    "{host}: {}",
-                    String::from_utf8_lossy(&ran.stderr)
-                );
-                let outcome = outcomes(&report)
-                    .into_iter()
-                    .find(|(test, _)| test.ends_with("#input-only"))
-                    .map(|(_, outcome)| outcome);
-                assert_eq!(
-                    outcome.as_deref(),
-                    Some("http://www.w3.org/ns/earl#failed"),
-                    "{host}: {}",
-                    String::from_utf8_lossy(&ran.stdout)
-                );
-            }
-        }
-
-        /// with `--owed`, lists on both hosts what is owed and not met, for `test` and for
-        /// `convert`
-        #[test]
-        fn with_owed_lists_on_both_hosts_what_is_owed_and_not_met() {
-            let scratch = scratch();
-            let adapter = scratch.path().join("tiny-adapter");
-            owing_a_title(&adapter);
-            let document = adapter.join("fixtures/in/two.xml");
-            let document = document.to_string_lossy().into_owned();
-            let adapter = adapter.to_string_lossy().into_owned();
-            let vocabularies = vocabularies().to_string_lossy().into_owned();
-            let owed = |ran: &Output| -> Vec<String> {
-                String::from_utf8_lossy(&ran.stdout)
-                    .lines()
-                    .filter(|line| line.starts_with("Owed ") || line.starts_with("  /"))
-                    .map(str::to_owned)
-                    .collect()
-            };
-            let (adapter, vocabularies) = (adapter.as_str(), vocabularies.as_str());
-            for arguments in [
-                vec!["test", adapter, "--vocabularies", vocabularies, "--owed"],
-                vec!["convert", adapter, document.as_str(), "--owed"],
-            ] {
-                let (on_native, on_node) = (native(&arguments), node(&arguments));
-                assert_eq!(
-                    on_node.status.code(),
-                    on_native.status.code(),
-                    "{arguments:?}: {}",
-                    String::from_utf8_lossy(&on_node.stderr)
-                );
-                assert!(
-                    !owed(&on_native).is_empty(),
-                    "{arguments:?}: {}",
-                    String::from_utf8_lossy(&on_native.stdout)
-                );
-                assert_eq!(owed(&on_node), owed(&on_native), "{arguments:?}");
-            }
-        }
-    }
-
     /// given a folder of documents
     mod given_a_folder_of_documents {
         use super::*;
 
-        /// surveys it to the text and the TSV the native command writes
+        /// surveys it to the rows the native command prints
         #[test]
-        fn surveys_it_to_the_text_and_the_tsv_the_native_command_writes() {
-            let folder = a_folder_of_three_documents();
-            let out = scratch();
-            let adapter = tiny().to_string_lossy().into_owned();
-            let folder = folder.path().to_string_lossy().into_owned();
-            let ran = |run: &dyn Fn(&[&str]) -> Output, tsv: &str| {
-                let arguments = ["survey", adapter.as_str(), folder.as_str(), "--tsv", tsv];
-                let output = run(&arguments);
-                assert_eq!(
-                    output.status.code(),
-                    Some(0),
-                    "{}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
-                (
-                    String::from_utf8_lossy(&output.stdout)
-                        .replace(tsv, "<tsv>")
-                        .replace(&folder, "<folder>"),
-                    std::fs::read_to_string(tsv).expect("the written TSV"),
-                )
-            };
-            let native_tsv = out.path().join("native.tsv").to_string_lossy().into_owned();
-            let node_tsv = out.path().join("node.tsv").to_string_lossy().into_owned();
-            let on_native = ran(&native, &native_tsv);
-            let on_node = ran(&node, &node_tsv);
-            assert!(
-                on_native.0.contains("Never decided: 1 path(s)"),
-                "{}",
-                on_native.0
-            );
-            assert!(on_native.1.lines().count() > 1, "{}", on_native.1);
-            assert_eq!(on_node, on_native);
-        }
-
-        /// refuses an adapter with no accounting and an undeclared envelope as native does, though the folder holds no document
-        #[test]
-        fn refuses_an_adapter_with_no_accounting_and_an_undeclared_envelope_as_native_does_though_the_folder_holds_no_document(
-        ) {
-            let bare = scratch();
-            tiny_without_accounting(bare.path());
+        fn surveys_it_to_the_rows_the_native_command_prints() {
+            let adapter = scratch();
+            an_adapter_with_a_list(adapter.path());
             let folder = scratch();
+            std::fs::write(
+                folder.path().join("one.json"),
+                A_DOCUMENT_THE_LIST_LEAVES_SOME_OF,
+            )
+            .expect("a document");
+            std::fs::write(folder.path().join("broken.json"), "not a document").expect("a file");
+            let adapter = adapter.path().to_string_lossy().into_owned();
             let folder = folder.path().to_string_lossy().into_owned();
-            let unaccounted = bare.path().to_string_lossy().into_owned();
-            let adapter = tiny().to_string_lossy().into_owned();
-            for (arguments, said) in [
-                (
-                    vec!["survey", unaccounted.as_str(), folder.as_str()],
-                    "bridge:sourceAccounting",
-                ),
-                (
-                    vec![
-                        "survey",
-                        adapter.as_str(),
-                        folder.as_str(),
-                        "--envelope",
-                        "#nope",
-                    ],
-                    "declares no envelope",
-                ),
-            ] {
-                for run in [&native as &dyn Fn(&[&str]) -> Output, &node] {
-                    let output = run(&arguments);
-                    assert_eq!(output.status.code(), Some(2), "{arguments:?}");
-                    assert!(output.stdout.is_empty(), "{arguments:?}");
-                    assert!(
-                        String::from_utf8_lossy(&output.stderr).contains(said),
-                        "{arguments:?}: {}",
-                        String::from_utf8_lossy(&output.stderr)
-                    );
-                }
-            }
             let arguments = ["survey", adapter.as_str(), folder.as_str()];
             let on_native = native(&arguments);
-            assert_eq!(on_native.status.code(), Some(0));
-            assert_eq!(node(&arguments).stdout, on_native.stdout);
+            assert_eq!(
+                on_native.status.code(),
+                Some(0),
+                "{}",
+                String::from_utf8_lossy(&on_native.stderr)
+            );
+            assert!(
+                String::from_utf8_lossy(&on_native.stdout).starts_with(
+                    "?place\t?documents\t?count\t?firstDocument\nAllergyIntolerance/onsetString\t1\t1\tone.json\n"
+                ),
+                "{}",
+                String::from_utf8_lossy(&on_native.stdout)
+            );
+            let on_node = node(&arguments);
+            assert_eq!(
+                on_node.status.code(),
+                Some(0),
+                "{}",
+                String::from_utf8_lossy(&on_node.stderr)
+            );
+            assert_eq!(on_node.stdout, on_native.stdout);
+        }
+
+        /// refuses an adapter with no list of carried fields as native does, though the folder holds no document
+        #[test]
+        fn refuses_an_adapter_with_no_list_of_carried_fields_as_native_does_though_the_folder_holds_no_document(
+        ) {
+            let folder = scratch();
+            let folder = folder.path().to_string_lossy().into_owned();
+            let adapter = tiny().to_string_lossy().into_owned();
+            let arguments = ["survey", adapter.as_str(), folder.as_str()];
+            for run in [&native as &dyn Fn(&[&str]) -> Output, &node] {
+                let output = run(&arguments);
+                assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+                assert!(output.stdout.is_empty(), "{arguments:?}");
+                assert!(
+                    String::from_utf8_lossy(&output.stderr).contains("bridge:carriedFields"),
+                    "{arguments:?}: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
         }
     }
 

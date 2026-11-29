@@ -1,0 +1,4 @@
+?body	?record	?at	?value
+<urn:example:catalog#itemHasNoTitle>	"/catalog/item[1]"		
+<urn:example:catalog#noteHasNoTerm>	"/catalog/item[1]"	"note[1]"	
+<urn:example:catalog#noteHasNoTerm>	"/catalog/item[2]"	"note[1]"	

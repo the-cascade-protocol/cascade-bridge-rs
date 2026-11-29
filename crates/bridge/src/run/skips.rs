@@ -19,7 +19,6 @@ fn from_the_shapes(findings: &[Quad]) -> usize {
         .count()
 }
 
-/// The accounting's findings name the same gaps, but carry the value they found.
 fn from_the_queries(findings: &[Quad]) -> usize {
     annotations(findings)
         .iter()

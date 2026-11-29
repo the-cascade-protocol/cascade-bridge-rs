@@ -9,11 +9,10 @@
 
 <#list> a bridge:IsomorphicConversionTest ;
   mf:name "list" ;
-  bridge:testsUnaccountedSourcePath "/extra" , "/extra/a" ;
   mf:action [ bridge:input <in/list.json> ] ;
-  mf:result [ bridge:expectedGraph <expected/list.ttl> ; bridge:expectedFindings <findings/list.ttl> ] .
+  mf:result [ bridge:expectedGraph <expected/list.ttl> ; bridge:expectedFindingRows <findings/list.tsv> ] .
 
 <#item> a bridge:IsomorphicConversionTest ;
   mf:name "item" ;
   mf:action [ bridge:input <in/item.json> ; bridge:envelope <../ro-crate-metadata.json#envelope-item> ] ;
-  mf:result [ bridge:expectedGraph <expected/item.ttl> ; bridge:expectedFindings <findings/item.ttl> ] .
+  mf:result [ bridge:expectedGraph <expected/item.ttl> ; bridge:expectedFindingRows <findings/item.tsv> ] .
