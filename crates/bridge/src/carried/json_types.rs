@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 /// Each type of a JSON Schema, by its key under `definitions`, read for its members and their
 /// types without validating anything.
-pub(crate) struct JsonTypes {
+pub(crate) struct SchemaTypes {
     root: Defined,
     types: HashMap<String, Defined>,
 }
@@ -75,7 +75,7 @@ fn defined(schema: &Node) -> Defined {
     type_of
 }
 
-impl JsonTypes {
+impl SchemaTypes {
     /// The schema document named by `iri`, whose fragment, where it has one, names the root.
     pub(crate) fn of(iri: &str, document: &Node) -> Self {
         let mut types = HashMap::new();

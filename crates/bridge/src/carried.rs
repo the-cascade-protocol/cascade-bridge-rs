@@ -2,7 +2,8 @@ use crate::error::{Error, Result};
 use crate::json::{self, Node, Value};
 use crate::resolver::Resolver;
 use crate::validate::json_schema::JsonSchema;
-use json_types::JsonTypes;
+use crate::validate::xsd::Xsd;
+use json_types::SchemaTypes;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
@@ -305,7 +306,7 @@ pub struct CoverageRow {
 pub(crate) struct Carried {
     list: List,
     stating: Vec<Line>,
-    types: Option<JsonTypes>,
+    types: Option<SchemaTypes>,
 }
 
 fn member<'a>(node: &'a Node, name: &str) -> Option<&'a Node> {
@@ -346,14 +347,18 @@ impl Carried {
             list: List::read(&resolver.read(iri)?, iri)?,
             stating,
             types: schema.and_then(|schema| match schema.named() {
-                (iri, Some(document)) => Some(JsonTypes::of(iri, document)),
+                (iri, Some(document)) => Some(SchemaTypes::of(iri, document)),
                 (_, None) => None,
             }),
         })
     }
 
-    pub(crate) fn types(&self) -> Option<&JsonTypes> {
+    pub(crate) fn types(&self) -> Option<&SchemaTypes> {
         self.types.as_ref()
+    }
+
+    pub(crate) fn not_carried_xml(&self, _xsd: &Xsd, _xml: &str) -> Result<Vec<NotCarried>> {
+        Ok(Vec::new())
     }
 
     /// The id a node states and the path it states it at, where it states one.
@@ -530,7 +535,7 @@ impl Carried {
     /// What the list does not cover of the source schema: each field of a type it names that no
     /// line carries or passes through, each type a node can state that it names no line of, and
     /// each of its lines the schema does not define.
-    pub(crate) fn coverage(&self, types: &JsonTypes) -> Vec<CoverageRow> {
+    pub(crate) fn coverage(&self, types: &SchemaTypes) -> Vec<CoverageRow> {
         let named: BTreeSet<&str> = self
             .list
             .lines
@@ -601,7 +606,7 @@ impl Carried {
 
     /// The schema type of the nodes the list's type `of` is read from: itself, or for a name given
     /// to an id, the type that states the id.
-    fn schema_type<'a>(&'a self, types: &JsonTypes, of: &'a str) -> Option<&'a str> {
+    fn schema_type<'a>(&'a self, types: &SchemaTypes, of: &'a str) -> Option<&'a str> {
         if types.get(of).is_some() {
             return Some(of);
         }
@@ -622,7 +627,7 @@ impl Carried {
     }
 
     /// Whether a node of type `of`, or of a type it chooses between, states what it is.
-    fn can_state(&self, types: &JsonTypes, of: &str) -> bool {
+    fn can_state(&self, types: &SchemaTypes, of: &str) -> bool {
         let Some(defined) = types.get(of) else {
             return false;
         };
@@ -643,7 +648,7 @@ impl Carried {
 
     fn uncovered(
         &self,
-        types: &JsonTypes,
+        types: &SchemaTypes,
         schema: &str,
         reading: &Reading,
         walked: &mut HashSet<(String, Vec<Frame>, Frame)>,
@@ -691,7 +696,7 @@ impl Carried {
         }
     }
 
-    fn defines(&self, types: &JsonTypes, line: &Line) -> bool {
+    fn defines(&self, types: &SchemaTypes, line: &Line) -> bool {
         if line.of == ANY {
             return types
                 .keys()
@@ -705,7 +710,7 @@ impl Carried {
 
     /// Whether the schema defines `steps` below a node of type `of`; `inside` takes a step no member
     /// of a type that states what it is names as the relative URL of one inside it.
-    fn path_defined(&self, types: &JsonTypes, of: &str, steps: &[String], inside: bool) -> bool {
+    fn path_defined(&self, types: &SchemaTypes, of: &str, steps: &[String], inside: bool) -> bool {
         let mut at = Some(of.to_owned());
         for step in steps {
             let Some(here) = at.as_deref() else {

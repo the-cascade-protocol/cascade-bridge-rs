@@ -138,6 +138,94 @@ type-not-named\tEncounter\tEncounter\t1
 not-in-schema\tAllergyIntolerance/reaction\t\t
 ";
 
+const XML_LISTING_SCHEMA: &str = r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    xmlns="urn:hl7-org:v3" targetNamespace="urn:hl7-org:v3" elementFormDefault="qualified">
+  <xs:element name="section" type="POCD_MT000040.Section"/>
+  <xs:complexType name="II">
+    <xs:attribute name="root" type="xs:string"/><xs:attribute name="extension" type="xs:string"/>
+  </xs:complexType>
+  <xs:complexType name="CD">
+    <xs:attribute name="code" type="xs:string"/><xs:attribute name="codeSystem" type="xs:string"/>
+  </xs:complexType>
+  <xs:complexType name="POCD_MT000040.Section"><xs:sequence>
+    <xs:element name="templateId" type="II" minOccurs="0" maxOccurs="unbounded"/>
+    <xs:element name="code" type="CD" minOccurs="0"/>
+    <xs:element name="title" type="xs:string" minOccurs="0"/>
+    <xs:element name="entry" type="POCD_MT000040.Entry" minOccurs="0" maxOccurs="unbounded"/>
+  </xs:sequence></xs:complexType>
+  <xs:complexType name="POCD_MT000040.Entry"><xs:sequence>
+    <xs:element name="act" type="POCD_MT000040.Act"/>
+  </xs:sequence><xs:attribute name="typeCode" type="xs:string"/></xs:complexType>
+  <xs:complexType name="POCD_MT000040.Act"><xs:sequence>
+    <xs:element name="templateId" type="II" minOccurs="0" maxOccurs="unbounded"/>
+    <xs:element name="code" type="CD"/>
+  </xs:sequence><xs:attribute name="moodCode" type="xs:string"/></xs:complexType>
+</xs:schema>"#;
+
+/// An XML adapter whose list names two templates by their ids, one whose lines fit two schema
+/// types, leaves out fields of the types it reads, has no line of a type a node can state, and
+/// names a field its schema does not define.
+pub fn an_xml_adapter_with_a_list(to: &Path) {
+    let crate_text = LISTING_CRATE
+        .replace(
+            r#""bridge:sourceMediaType": "application/fhir+json","#,
+            r#""bridge:sourceMediaType": "application/xml", "bridge:elementNameOfEachRecord": "section","#,
+        )
+        .replace(
+            r#""bridge:sourceSchema": "bridge:sourceSchema","#,
+            r#""bridge:sourceSchema": "bridge:sourceSchema", "bridge:elementNameOfEachRecord": "bridge:elementNameOfEachRecord","#,
+        )
+        .replace("schema.json", "schema.xsd")
+        .replace(
+            r#"["*/resourceType", "Extension/url"]"#,
+            r#""*/templateId/@root""#,
+        );
+    for (name, text) in [
+        ("ro-crate-metadata.json", crate_text.as_str()),
+        ("schema.xsd", XML_LISTING_SCHEMA),
+        ("mapping.rq", "CONSTRUCT {} WHERE {}\n"),
+        (
+            "carried.txt",
+            "ConcernAct = 1.2.3
+Note = 4.5.6
+*/templateId/@extension
+*/@xsi:type
+POCD_MT000040.Section/code/@code
+POCD_MT000040.Section/entry
+ConcernAct/code/@code
+ConcernAct/@moodCode
+ConcernAct/statusCode
+Note/code/@code
+",
+        ),
+    ] {
+        std::fs::write(to.join(name), text).expect("a file of the adapter");
+    }
+}
+
+/// What `coverage` prints of `an_xml_adapter_with_a_list`.
+pub const COVERAGE_OF_AN_XML_ADAPTER_WITH_A_LIST: &str = "?list\t?place\t?schemaType\t?fieldsBelow
+not-carried\tConcernAct/code/@codeSystem\tstring\t
+not-carried\tNote/code/@codeSystem\tstring\t
+not-carried\tPOCD_MT000040.Section/code/@codeSystem\tstring\t
+not-carried\tPOCD_MT000040.Section/entry/@typeCode\tstring\t
+not-carried\tPOCD_MT000040.Section/entry/act\tPOCD_MT000040.Act\t4
+not-carried\tPOCD_MT000040.Section/title\tstring\t
+type-not-named\tPOCD_MT000040.Act\tPOCD_MT000040.Act\t4
+not-in-schema\tConcernAct/statusCode\t\t
+";
+
+/// A document of `an_xml_adapter_with_a_list` holding a template the list names.
+pub const AN_XML_DOCUMENT_THE_LIST_LEAVES_SOME_OF: &str = r#"<section xmlns="urn:hl7-org:v3"><code code="1" codeSystem="2"/><title>Allergies</title><entry typeCode="DRIV"><act moodCode="EVN"><templateId root="1.2.3"/><code code="x" codeSystem="y"/></act></entry></section>"#;
+
+/// The rows `convert --not-carried` writes of `AN_XML_DOCUMENT_THE_LIST_LEAVES_SOME_OF`.
+pub const NOT_CARRIED_OF_AN_XML_DOCUMENT: &str = "?place\t?count\t?first
+ConcernAct/code/@codeSystem\t1\t/section/entry/act/code/@codeSystem
+POCD_MT000040.Section/code/@codeSystem\t1\t/section/code/@codeSystem
+POCD_MT000040.Section/entry/@typeCode\t1\t/section/entry/@typeCode
+POCD_MT000040.Section/title\t1\t/section/title
+";
+
 /// The tiny adapter copied to `to` with the accounting struck out of its crate.
 pub fn tiny_without_accounting(to: &Path) {
     copied_to(&tiny(), to);

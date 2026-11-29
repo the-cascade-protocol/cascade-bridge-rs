@@ -3,10 +3,11 @@ mod common;
 use cascade_bridge::oxrdf::Term;
 use cascade_bridge::oxrdfio::{self, RdfFormat};
 use common::{
-    a_folder_of_three_documents, an_adapter_with_a_list, canonical, canonical_lines, copied_to,
-    map_of, names, outcomes, owing_a_title, quads, read_at_its_own_iri, results, scratch, tiny,
-    tiny_without_accounting, vocabularies, A_DOCUMENT_THE_LIST_LEAVES_SOME_OF, BASE,
-    COVERAGE_OF_AN_ADAPTER_WITH_A_LIST, MAX_LENGTH, NOT_CARRIED_OF_A_DOCUMENT,
+    a_folder_of_three_documents, an_adapter_with_a_list, an_xml_adapter_with_a_list, canonical,
+    canonical_lines, copied_to, map_of, names, outcomes, owing_a_title, quads,
+    read_at_its_own_iri, results, scratch, tiny, tiny_without_accounting, vocabularies,
+    A_DOCUMENT_THE_LIST_LEAVES_SOME_OF, BASE, COVERAGE_OF_AN_ADAPTER_WITH_A_LIST,
+    COVERAGE_OF_AN_XML_ADAPTER_WITH_A_LIST, MAX_LENGTH, NOT_CARRIED_OF_A_DOCUMENT,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command, Stdio};
@@ -1386,6 +1387,18 @@ mod saying_what_the_list_does_not_cover {
         assert_eq!(
             String::from_utf8_lossy(&run.stdout),
             COVERAGE_OF_AN_ADAPTER_WITH_A_LIST
+        );
+    }
+
+    #[test]
+    fn prints_them_for_an_xml_adapter_its_types_read_from_its_xml_schema() {
+        let adapter = scratch();
+        an_xml_adapter_with_a_list(adapter.path());
+        let run = cascade_bridge(&["coverage", &adapter.path().to_string_lossy()]);
+        succeeded(&run);
+        assert_eq!(
+            String::from_utf8_lossy(&run.stdout),
+            COVERAGE_OF_AN_XML_ADAPTER_WITH_A_LIST
         );
     }
 }

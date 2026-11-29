@@ -1,9 +1,10 @@
-use super::json_types::JsonTypes;
+use super::json_types::SchemaTypes;
 use super::Carried;
 use crate::error::{Error, Result};
 use crate::json;
 use crate::resolver::Resolver;
 use crate::validate::json_schema::compile;
+use crate::validate::xsd;
 use std::collections::HashMap;
 
 const ROOT: &str = "file:///adapter/";
@@ -118,6 +119,79 @@ fn counted(list: &str, document: &str) -> Vec<(String, usize, String)> {
         .collect()
 }
 
+/// C-CDA's names and shapes, cut down to what the tests of an XML document hold.
+const XML_SCHEMA: &str = r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    xmlns="urn:hl7-org:v3" targetNamespace="urn:hl7-org:v3" elementFormDefault="qualified">
+  <xs:element name="section" type="POCD_MT000040.Section"/>
+  <xs:complexType name="ANY" abstract="true">
+    <xs:attribute name="nullFlavor" type="xs:string"/>
+  </xs:complexType>
+  <xs:complexType name="II"><xs:complexContent><xs:extension base="ANY">
+    <xs:attribute name="root" type="xs:string"/><xs:attribute name="extension" type="xs:string"/>
+  </xs:extension></xs:complexContent></xs:complexType>
+  <xs:complexType name="CD"><xs:complexContent><xs:extension base="ANY">
+    <xs:attribute name="code" type="xs:string"/><xs:attribute name="codeSystem" type="xs:string"/>
+  </xs:extension></xs:complexContent></xs:complexType>
+  <xs:complexType name="PQ"><xs:complexContent><xs:extension base="ANY">
+    <xs:attribute name="value" type="xs:string"/><xs:attribute name="unit" type="xs:string"/>
+  </xs:extension></xs:complexContent></xs:complexType>
+  <xs:complexType name="POCD_MT000040.Section"><xs:sequence>
+    <xs:element name="templateId" type="II" minOccurs="0" maxOccurs="unbounded"/>
+    <xs:element name="code" type="CD" minOccurs="0"/>
+    <xs:element name="title" type="xs:string" minOccurs="0"/>
+    <xs:element name="entry" type="POCD_MT000040.Entry" minOccurs="0" maxOccurs="unbounded"/>
+  </xs:sequence></xs:complexType>
+  <xs:complexType name="POCD_MT000040.Entry"><xs:choice>
+    <xs:element name="act" type="POCD_MT000040.Act"/>
+    <xs:element name="observation" type="POCD_MT000040.Observation"/>
+    <xs:element name="organizer" type="POCD_MT000040.Organizer"/>
+    <xs:element name="substanceAdministration" type="POCD_MT000040.SubstanceAdministration"/>
+  </xs:choice><xs:attribute name="typeCode" type="xs:string"/></xs:complexType>
+  <xs:complexType name="POCD_MT000040.Act"><xs:sequence>
+    <xs:element name="templateId" type="II" minOccurs="0" maxOccurs="unbounded"/>
+    <xs:element name="code" type="CD"/>
+    <xs:element name="statusCode" type="CD" minOccurs="0"/>
+  </xs:sequence><xs:attribute name="classCode" type="xs:string"/></xs:complexType>
+  <xs:complexType name="POCD_MT000040.Observation"><xs:sequence>
+    <xs:element name="code" type="CD"/>
+    <xs:element name="value" type="ANY" minOccurs="0"/>
+  </xs:sequence><xs:attribute name="classCode" type="xs:string"/></xs:complexType>
+  <xs:complexType name="POCD_MT000040.Organizer"><xs:sequence>
+    <xs:element name="templateId" type="II" minOccurs="0" maxOccurs="unbounded"/>
+    <xs:element name="code" type="CD" minOccurs="0"/>
+  </xs:sequence></xs:complexType>
+  <xs:complexType name="POCD_MT000040.SubstanceAdministration"><xs:sequence>
+    <xs:element name="templateId" type="II" minOccurs="0" maxOccurs="unbounded"/>
+    <xs:element name="statusCode" type="CD" minOccurs="0"/>
+  </xs:sequence><xs:attribute name="moodCode" type="xs:string"/></xs:complexType>
+</xs:schema>"#;
+
+/// Each place of the XML document `XML_SCHEMA` types that the list does not carry.
+fn counted_xml(list: &str, document: &str) -> Vec<(String, usize, String)> {
+    let files = Files(HashMap::from([
+        (format!("{ROOT}schema.xsd"), XML_SCHEMA.to_owned()),
+        (format!("{ROOT}carried.txt"), list.to_owned()),
+    ]));
+    let schema = xsd::compile(&format!("{ROOT}schema.xsd"), &files).expect("the schema");
+    let stating = ["*/templateId/@root".to_owned()];
+    let carried = Carried::read(&files, &format!("{ROOT}carried.txt"), &stating, None)
+        .expect("the list");
+    carried
+        .not_carried_xml(&schema, document)
+        .expect("a well-formed document")
+        .into_iter()
+        .map(|row| (row.place, row.count, row.first))
+        .collect()
+}
+
+/// A section of `XML_SCHEMA` holding `inside`.
+fn section(inside: &str) -> String {
+    format!(
+        r#"<section xmlns="urn:hl7-org:v3" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="urn:hl7-org:v3 schema.xsd">{inside}</section>"#
+    )
+}
+
 fn rows(expected: &[(&str, usize, &str)]) -> Vec<(String, usize, String)> {
     expected
         .iter()
@@ -199,7 +273,7 @@ mod reading_a_document_against_the_list {
         )]));
         let schema = compile(&format!("{ROOT}schema.json"), &files).expect("the schema");
         let (iri, document) = schema.named();
-        let types = JsonTypes::of(iri, document.expect("the document"));
+        let types = SchemaTypes::of(iri, document.expect("the document"));
         assert_eq!(
             types.member("AllergyIntolerance", "patient"),
             Some("Reference")
@@ -488,5 +562,276 @@ Patient/gender
             counted("Patient/gender\n", declined),
             rows(&[("Patient/_multipleBirthBoolean", 1, "/_multipleBirthBoolean")])
         );
+    }
+
+    /// given an XML document
+    mod given_an_xml_document {
+        use super::*;
+        use crate::fixtures::files;
+        use crate::library::Named;
+        use crate::resolver::Maps;
+
+        #[test]
+        fn reads_an_element_by_the_type_its_xsi_type_states_and_counts_no_namespace_declaration_or_other_xsi_attribute(
+        ) {
+            let document = section(
+                r#"<entry><observation classCode="OBS"><code code="1"/>
+                <value xsi:type="PQ" value="5" unit="mg"/></observation></entry>"#,
+            );
+            let list = "POCD_MT000040.Section/entry/observation/value\nPQ/@value\n";
+            assert_eq!(
+                counted_xml(list, &document),
+                rows(&[
+                    (
+                        "POCD_MT000040.Section/entry/observation/@classCode",
+                        1,
+                        "/section/entry/observation/@classCode"
+                    ),
+                    (
+                        "POCD_MT000040.Section/entry/observation/code",
+                        1,
+                        "/section/entry/observation/code"
+                    ),
+                    ("PQ/@unit", 1, "/section/entry/observation/value/@unit"),
+                    (
+                        "PQ/@xsi:type",
+                        1,
+                        "/section/entry/observation/value/@xsi:type"
+                    ),
+                ])
+            );
+            let with_types = format!("{list}*/@xsi:type\n");
+            assert!(!counted_xml(&with_types, &document)
+                .iter()
+                .any(|(place, _, _)| place.contains("xsi")));
+        }
+
+        #[test]
+        fn reads_an_element_by_its_type_in_hl7_s_example_ccd() {
+            let mut cda = files("cda");
+            cda.insert(
+                "carried.txt".to_owned(),
+                b"POCD_MT000040.ClinicalDocument/component/structuredBody/component
+POCD_MT000040.Section/entry
+POCD_MT000040.Act/entryRelationship
+POCD_MT000040.Observation/entryRelationship
+POCD_MT000040.Observation/value
+CD/@code
+*/templateId/@extension
+*/@xsi:type
+"
+                .to_vec(),
+            );
+            let root = "https://example.org/cda/";
+            let maps = Maps {
+                adapter: Named {
+                    iri: root,
+                    files: &cda,
+                },
+                vocabulary: None,
+            };
+            let schema = xsd::compile(
+                &format!("{root}schema/infrastructure/cda/CDA_SDTC.xsd"),
+                &maps,
+            )
+            .expect("HL7's CDA schema compiles");
+            let stating = ["*/templateId/@root".to_owned()];
+            let carried = Carried::read(&maps, &format!("{root}carried.txt"), &stating, None)
+                .expect("the list");
+            let document =
+                String::from_utf8(cda["hl7-examples/ccd-1.xml"].clone()).expect("the CCD");
+            let counted = carried
+                .not_carried_xml(&schema, &document)
+                .expect("the counted CCD");
+            let typed: Vec<(&str, usize)> = counted
+                .iter()
+                .filter(|row| row.place.starts_with("CD/"))
+                .map(|row| (row.place.as_str(), row.count))
+                .collect();
+            assert_eq!(
+                typed,
+                [
+                    ("CD/@codeSystem", 14),
+                    ("CD/@codeSystemName", 7),
+                    ("CD/@displayName", 14),
+                    ("CD/qualifier", 1),
+                ]
+            );
+            assert!(!counted
+                .iter()
+                .any(|row| row.place.contains("xsi") || row.place.contains("xmlns")));
+        }
+
+        #[test]
+        fn types_an_element_the_schema_rejects_by_its_xsi_type_else_by_its_parent_s_type() {
+            let document = section(
+                r#"<title>Allergies</title><code code="1" codeSystem="2"/>
+                <entry><observation classCode="OBS"><value xsi:type="PQ" value="5" unit="mg"/>
+                <code code="1"/></observation></entry>"#,
+            );
+            assert_eq!(
+                counted_xml(
+                    "POCD_MT000040.Section/title
+POCD_MT000040.Section/code
+POCD_MT000040.Section/entry/observation/value
+POCD_MT000040.Section/entry/observation/code
+CD/@code
+PQ/@value
+",
+                    &document
+                ),
+                rows(&[
+                    ("CD/@codeSystem", 1, "/section/code/@codeSystem"),
+                    (
+                        "POCD_MT000040.Section/entry/observation/@classCode",
+                        1,
+                        "/section/entry/observation/@classCode"
+                    ),
+                    ("PQ/@unit", 1, "/section/entry/observation/value/@unit"),
+                    (
+                        "PQ/@xsi:type",
+                        1,
+                        "/section/entry/observation/value/@xsi:type"
+                    ),
+                ])
+            );
+        }
+
+        #[test]
+        fn counts_an_attribute_as_at_its_name_under_the_type_whose_line_reaches_it() {
+            assert_eq!(
+                counted_xml(
+                    "POCD_MT000040.Section/code\nPOCD_MT000040.Section/title\nCD/@code\n",
+                    &section(r#"<code code="1" codeSystem="2"/><title>Allergies</title>"#)
+                ),
+                rows(&[("CD/@codeSystem", 1, "/section/code/@codeSystem")])
+            );
+        }
+
+        #[test]
+        fn names_a_node_with_two_ids_from_the_first_the_list_names_in_document_order() {
+            let document = section(
+                r#"<templateId root="1.1"/><templateId root="1.2" extension="2015-08-01"/>
+                <code code="1"/><title>Summary</title>"#,
+            );
+            let lines = "Second/code/@code\n*/templateId/@extension\n";
+            assert_eq!(
+                counted_xml(
+                    &format!("First = 1.1\nSecond = 1.2\n{lines}"),
+                    &document
+                ),
+                rows(&[("First/title", 1, "/section/title")])
+            );
+            assert_eq!(
+                counted_xml(&format!("Second = 1.2\n{lines}"), &document),
+                rows(&[("Second/title", 1, "/section/title")])
+            );
+        }
+
+        #[test]
+        fn reads_an_element_stating_no_id_by_the_lines_above_it_and_one_stating_an_id_by_its_own() {
+            let document = section(
+                r#"<templateId root="2.6.1"/>
+                <entry><act classCode="ACT"><code code="1"/><statusCode code="active"/></act></entry>
+                <entry><act classCode="ACT"><templateId root="4.30"/><code code="1"/>
+                <statusCode code="active"/></act></entry>"#,
+            );
+            assert_eq!(
+                counted_xml(
+                    "AllergiesSection = 2.6.1
+AllergyConcernAct = 4.30
+AllergiesSection/entry/act/code/@code
+AllergyConcernAct/statusCode/@code
+*/templateId/@extension
+",
+                    &document
+                ),
+                rows(&[
+                    (
+                        "AllergiesSection/entry/act/@classCode",
+                        1,
+                        "/section/entry/act/@classCode"
+                    ),
+                    (
+                        "AllergiesSection/entry/act/statusCode",
+                        1,
+                        "/section/entry/act/statusCode"
+                    ),
+                    (
+                        "AllergyConcernAct/@classCode",
+                        1,
+                        "/section/entry[2]/act/@classCode"
+                    ),
+                    ("AllergyConcernAct/code", 1, "/section/entry[2]/act/code"),
+                ])
+            );
+        }
+
+        #[test]
+        fn reads_a_node_whose_ids_the_list_names_none_of_by_its_schema_type_s_lines_else_counts_it_as_its_first_id(
+        ) {
+            let document = section(
+                r#"<templateId root="2.16.840.1.113883.10.20.22.2.15"/>
+                <code code="10157-6" codeSystem="2.16.840.1.113883.6.1"/><title>Family History</title>
+                <entry><organizer><templateId root="2.16.840.1.113883.10.20.22.4.45"/>
+                <code code="x"/></organizer></entry>"#,
+            );
+            assert_eq!(
+                counted_xml(
+                    "POCD_MT000040.Section/code/@code
+POCD_MT000040.Section/title
+POCD_MT000040.Section/entry
+*/templateId/@extension
+",
+                    &document
+                ),
+                rows(&[
+                    (
+                        "2.16.840.1.113883.10.20.22.2.15/code/@codeSystem",
+                        1,
+                        "/section/code/@codeSystem"
+                    ),
+                    (
+                        "2.16.840.1.113883.10.20.22.4.45",
+                        1,
+                        "/section/entry/organizer"
+                    ),
+                ])
+            );
+            assert_eq!(
+                counted_xml("*/templateId/@extension\n", &document),
+                rows(&[("2.16.840.1.113883.10.20.22.2.15", 1, "/section")])
+            );
+        }
+
+        #[test]
+        fn reads_an_unnamed_section_by_its_schema_type_and_a_named_template_inside_it_by_its_own_lines(
+        ) {
+            let document = section(
+                r#"<templateId root="2.16.840.1.113883.10.20.22.2.1"/>
+                <code code="10160-0"/><title>Medications</title>
+                <entry typeCode="DRIV"><substanceAdministration moodCode="EVN">
+                <templateId root="2.16.840.1.113883.10.20.22.4.16"/><statusCode code="completed"/>
+                </substanceAdministration></entry>"#,
+            );
+            assert_eq!(
+                counted_xml(
+                    "MedicationActivity = 2.16.840.1.113883.10.20.22.4.16
+POCD_MT000040.Section/code/@code
+POCD_MT000040.Section/title
+POCD_MT000040.Section/entry
+MedicationActivity/statusCode/@code
+MedicationActivity/@moodCode
+*/templateId/@extension
+",
+                    &document
+                ),
+                rows(&[(
+                    "2.16.840.1.113883.10.20.22.2.1/entry/@typeCode",
+                    1,
+                    "/section/entry/@typeCode"
+                )])
+            );
+        }
     }
 }
