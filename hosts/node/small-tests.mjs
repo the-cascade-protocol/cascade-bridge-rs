@@ -40,7 +40,8 @@ function declared(folder) {
   const taken = new Set(Object.values(PREFIXES));
   const found = {};
   for (const key of [...folder.files.keys()].filter((key) => key.endsWith(".rq")).sort()) {
-    for (const [, name, iri] of new TextDecoder().decode(folder.files.get(key)).matchAll(/^PREFIX\s+([A-Za-z][\w.-]*:)\s*<([^>]*)>/gim)) {
+    const query = new TextDecoder().decode(folder.files.get(key));
+    for (const [, name, iri] of query.matchAll(/^PREFIX\s+([A-Za-z][\w.-]*:)\s*<([^>]*)>/gim)) {
       if (!taken.has(name)) found[iri] ??= name;
     }
   }
@@ -91,8 +92,50 @@ function nodes(ntriples) {
 // - `absent`: each value the source said was absent and why, as { property: reason }.
 // - `notes`: what it reported, as { place in the record: { note: value } }; a note on no one place,
 //   such as the source schema's, is under "".
+// - `node(term)`: the node a term of the version points at, such as `node(version["cascade:resultQuantity"])`, in
+//   the shape of `version`; { } where the adapter wrote none, so a test fails on the value it expected. It also
+//   takes a node's id, `node(version["cascade:resultQuantity"][0])`.
 // `envelope` is an IRI against the adapter's crate ("#envelope-resource"); `facts` a path in the adapter.
 export function convert(document, { at = "", envelope, facts } = {}) {
+  const { conversion, get, arrivals, placeOf } = run(document, envelope, facts);
+  const arrival = arrivals.find((node) => placeOf(node) === at);
+  if (arrival === undefined) {
+    const places = arrivals.map((node) => JSON.stringify(placeOf(node))).join(", ") || "none";
+    throw new Error(`the adapter made no record of the document at "${at}"; the places it made one at: ${places}`);
+  }
+  const version = get(arrival["bridge:arrivedAs"][0]);
+  const record = get(version["prov:specializationOf"]?.[0]);
+  const absent = Object.fromEntries(
+    (version["cascade:valueAbsentForReason"] ?? []).map((id) => [
+      get(id)["cascade:absentValueProperty"][0],
+      get(id)["cascade:absentReasonCode"][0],
+    ]),
+  );
+  const node = (term) => get(Array.isArray(term) ? term[0] : term);
+  return { version, record, arrival, absent, notes: notesAt(conversion, at), node };
+}
+
+// What the adapter reported about the resource at `at` when it made no record of it, such as a vital sign,
+// as `notes` of `convert`. It throws where the adapter did make a record there: use `convert`.
+export function reportedWithoutRecord(document, { at = "", envelope, facts } = {}) {
+  const { conversion, arrivals, placeOf } = run(document, envelope, facts);
+  if (arrivals.some((node) => placeOf(node) === at)) {
+    throw new Error(`the adapter made a record of the document at "${at}": use convert`);
+  }
+  return notesAt(conversion, at);
+}
+
+function notesAt(conversion, at) {
+  const notes = {};
+  for (const row of new TextDecoder().decode(conversion.findingRows).split("\n").slice(1)) {
+    const [body, of, place, value] = row.replace(/\r$/, "").split("\t").map((cell) => (cell ? term(cell) : undefined));
+    if (body === undefined || (of ?? "") !== at) continue;
+    (notes[place ?? ""] ??= {})[body] = value;
+  }
+  return notes;
+}
+
+function run(document, envelope, facts) {
   const { folder, bridge } = adapter();
   const bytes = new TextEncoder().encode(typeof document === "string" ? document : JSON.stringify(document));
   const conversion = bridge.convert(
@@ -108,26 +151,7 @@ export function convert(document, { at = "", envelope, facts } = {}) {
   const get = (id) => made.get(id) ?? {};
   const arrivals = [...made.values()].filter((node) => node["bridge:arrivedAs"]);
   const placeOf = (node) => get(node["oa:hasSelector"]?.[0])["rdf:value"]?.[0];
-  const arrival = arrivals.find((node) => placeOf(node) === at);
-  if (arrival === undefined) {
-    const places = arrivals.map((node) => JSON.stringify(placeOf(node))).join(", ") || "none";
-    throw new Error(`the adapter made no record of the document at "${at}"; the places it made one at: ${places}`);
-  }
-  const version = get(arrival["bridge:arrivedAs"][0]);
-  const record = get(version["prov:specializationOf"]?.[0]);
-  const absent = Object.fromEntries(
-    (version["cascade:valueAbsentForReason"] ?? []).map((id) => [
-      get(id)["cascade:absentValueProperty"][0],
-      get(id)["cascade:absentReasonCode"][0],
-    ]),
-  );
-  const notes = {};
-  for (const row of new TextDecoder().decode(conversion.findingRows).split("\n").slice(1)) {
-    const [body, of, place, value] = row.replace(/\r$/, "").split("\t").map((cell) => (cell ? term(cell) : undefined));
-    if (body === undefined || (of ?? "") !== at) continue;
-    (notes[place ?? ""] ??= {})[body] = value;
-  }
-  return { version, record, arrival, absent, notes };
+  return { conversion, get, arrivals, placeOf };
 }
 
 // A copy of `document` with the place at `path` set to `value`, or removed where `value` is
