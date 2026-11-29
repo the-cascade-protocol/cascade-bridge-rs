@@ -1173,7 +1173,7 @@ mod surveying_a_folder {
     }
 
     #[test]
-    fn sums_the_places_the_list_does_not_carry_over_the_documents_of_a_folder() {
+    fn sums_the_places_not_carried_over_a_folder_most_documents_first() {
         let folder = scratch();
         for name in ["one.json", "two.json"] {
             std::fs::write(folder.path().join(name), A_DOCUMENT_THE_LIST_LEAVES_SOME_OF)
@@ -1181,14 +1181,14 @@ mod surveying_a_folder {
         }
         std::fs::write(
             folder.path().join("three.json"),
-            r#"{"resourceType": "AllergyIntolerance", "code": {"text": "Latex"}}"#,
+            r#"{"resourceType": "AllergyIntolerance", "note": [{"text": "a", "time": "1"}, {"text": "b", "time": "2"}, {"text": "c", "time": "3"}]}"#,
         )
         .expect("a document");
         let run = surveyed_with_a_list(folder.path());
         succeeded(&run);
         assert_eq!(
             String::from_utf8_lossy(&run.stdout),
-            "?place\t?documents\t?count\t?firstDocument\nAllergyIntolerance/onsetString\t2\t2\tone.json\n"
+            "?place\t?documents\t?count\t?firstDocument\nAllergyIntolerance/onsetString\t2\t2\tone.json\nAnnotation/time\t1\t3\tthree.json\n"
         );
     }
 

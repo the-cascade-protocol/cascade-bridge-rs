@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use crate::budget::Budgets;
 use crate::compiled::Executor;
 use crate::library::{Files, Named};
@@ -34,14 +32,11 @@ pub(crate) fn fixture_names(directory: &str) -> Vec<String> {
 pub const OA: &str = "http://www.w3.org/ns/oa#";
 pub const SH: &str = "http://www.w3.org/ns/shacl#";
 pub const BRIDGE: &str = "https://ns.cascadeprotocol.org/bridge/v1-draft#";
-pub const CASCADE: &str = "https://ns.cascadeprotocol.org/cascade#";
 pub const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 pub const RDF_VALUE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#value";
-pub const XSD_INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
 
 /// The namespace the namespaced fixture is written in.
 pub const CATALOG: &str = "urn:example:catalog";
-pub const NOTE_GAP: &str = "urn:example:catalog#noteHasNoTerm";
 
 pub const CRATE: &str = "ro-crate-metadata.json";
 pub const GAP_SCHEME: &str = "vocab/catalog-gaps.ttl";
@@ -295,10 +290,6 @@ pub fn says(quads: &[Quad], subject: &str, predicate: &str) -> String {
     one(quads, subject, predicate)
         .map(written)
         .unwrap_or_default()
-}
-
-pub fn count(findings: &[Quad], annotation: &str) -> Option<String> {
-    one(findings, annotation, &format!("{CASCADE}occurrenceCount")).map(written)
 }
 
 pub fn annotations(findings: &[Quad]) -> Vec<String> {

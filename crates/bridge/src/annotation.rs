@@ -3,12 +3,11 @@
 use crate::error::{Error, Result};
 use crate::terms::{
     BRIDGE_ADDRESS_NOT_ONE_NODE, BRIDGE_THIS_RECORD, BRIDGE_VERSION_NOT_KEPT,
-    CASCADE_OCCURRENCE_COUNT, DCTERMS_CONFORMS_TO, JSON_POINTER, OA_ANNOTATION, OA_CLASSIFYING,
+    DCTERMS_CONFORMS_TO, JSON_POINTER, OA_ANNOTATION, OA_CLASSIFYING,
     OA_FRAGMENT_SELECTOR, OA_HAS_BODY, OA_HAS_SELECTOR, OA_HAS_SOURCE, OA_HAS_TARGET,
     OA_MOTIVATED_BY, OA_REFINED_BY, OA_XPATH_SELECTOR, RDF_TYPE, RDF_VALUE, SH_FOCUS_NODE, SH_INFO,
     SH_RESULT_PATH, SH_RESULT_SEVERITY, SH_VALUE, SH_VIOLATION, SH_WARNING,
 };
-use oxrdf::vocab::xsd;
 use oxrdf::{BlankNode, GraphName, Literal, NamedNode, NamedOrBlankNode, Quad, Term};
 use std::collections::{HashMap, HashSet};
 
@@ -134,7 +133,6 @@ fn finding(
     within: Option<&str>,
     severity: &str,
     value: Option<&str>,
-    occurrences: usize,
     carries: &[(&str, &str)],
 ) -> Result<Vec<Quad>> {
     let mut quads = Vec::new();
@@ -166,13 +164,6 @@ fn finding(
             Literal::new_simple_literal(value),
         )?);
     }
-    if occurrences > 1 {
-        quads.push(triple(
-            annotation.clone(),
-            CASCADE_OCCURRENCE_COUNT,
-            Literal::new_typed_literal(occurrences.to_string(), xsd::INTEGER),
-        )?);
-    }
     for (predicate, iri) in carries {
         quads.push(triple(annotation.clone(), predicate, named(iri)?)?);
     }
@@ -181,7 +172,7 @@ fn finding(
 }
 
 pub(crate) fn violation(record: &Record, body: &str, within: Option<&str>) -> Result<Vec<Quad>> {
-    finding(record, body, within, SH_VIOLATION, None, 1, &[])
+    finding(record, body, within, SH_VIOLATION, None, &[])
 }
 
 /// Addressed no more finely than the record: which node of the source stands
@@ -200,7 +191,7 @@ pub(crate) fn drawn(
     if let Some(focus) = focus {
         carries.push((SH_FOCUS_NODE, focus));
     }
-    finding(record, body, None, severity, None, 1, &carries)
+    finding(record, body, None, severity, None, &carries)
 }
 
 /// Refined to where the dropped version arrived from, where the mapping wrote that under the record.
@@ -218,7 +209,6 @@ pub(crate) fn not_kept(record: &Record, selector: Option<&str>, kept: &str) -> R
         within,
         SH_WARNING,
         Some(kept),
-        1,
         &[],
     )
 }
@@ -231,7 +221,6 @@ pub(crate) fn address(document: &Record, written: &str) -> Result<Vec<Quad>> {
         None,
         SH_VIOLATION,
         Some(written),
-        1,
         &[],
     )
 }
