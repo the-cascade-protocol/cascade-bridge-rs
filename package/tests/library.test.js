@@ -45,6 +45,13 @@ test("returns the findings and the census only where asked, by two switches", as
   assert.throws(() => adapter.convert(document(child), { census: "yes" }), TypeError);
 });
 
+test("returns no not-carried rows for an adapter with no list, and refuses a switch that is not true or false", async () => {
+  const { Adapter } = await bridge();
+  const adapter = Adapter.load({ iri: ADAPTER, files: toLoad() }, vocabulary);
+  assert.equal(adapter.convert(document(two), { notCarried: true }).notCarried, undefined);
+  assert.throws(() => adapter.convert(document(two), { notCarried: "yes" }), TypeError);
+});
+
 test("a document that does not parse throws a BridgeError of kind document", async () => {
   const { Adapter } = await bridge();
   const adapter = Adapter.load({ iri: ADAPTER, files: toLoad() }, vocabulary);

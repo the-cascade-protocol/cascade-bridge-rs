@@ -42,6 +42,9 @@
     "detect": {
       "sentence": "Running the adapter's detect query, which reports whether the adapter reads this document. The Bridge converts every record whatever the answer; it never routes."
     },
+    "not-carried": {
+      "sentence": "Walking the whole document once against the adapter's list of carried fields, to count each place the list does not carry."
+    },
     "summary": {
       "sentence": "Counting the graph's distinct triples and the findings once every record is done."
     },

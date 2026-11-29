@@ -1,9 +1,10 @@
 use crate::budget::Budgets;
-use crate::carried::{Carried, CoverageRow};
+use crate::carried::{Carried, CoverageRow, NotCarried};
 use crate::earl::{earl_report, ReportSubject};
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorKind, Explained, Result};
 use crate::finding_rows;
 use crate::harness::{run_manifest_noting_fallbacks, RunOptions, OFFERED_PROFILES};
+use crate::json;
 use crate::load::{self, adapter_of, instances, load_adapter, CRATE};
 use crate::measure::{Skip, Stage, StageTime};
 use crate::query::Profile;
@@ -321,13 +322,38 @@ impl Loaded {
         document: &Document<'_>,
         options: ConvertOptions,
     ) -> Result<Conversion> {
-        let run = run::convert_with(
-            &self.prepared,
-            source(document),
-            &Profile::new(options.executor, false, options.budgets),
-            options.asked(),
-        )?;
-        self.conversion(run, options.asked())
+        let profile = Profile::new(options.executor, false, options.budgets);
+        let run = run::convert_with(&self.prepared, source(document), &profile, options.asked())?;
+        let mut conversion = self.conversion(run, options.asked())?;
+        conversion.not_carried = self.not_carried(document, options, &profile)?;
+        Ok(conversion)
+    }
+
+    /// Each place of a JSON document the adapter's list does not carry, where the options ask and
+    /// the adapter has a list and the types of a JSON Schema to read it by.
+    fn not_carried(
+        &self,
+        document: &Document<'_>,
+        options: ConvertOptions,
+        profile: &Profile,
+    ) -> Result<Option<Vec<NotCarried>>> {
+        let Some(carried) = self
+            .carried
+            .as_ref()
+            .filter(|carried| options.not_carried && carried.types().is_some())
+        else {
+            return Ok(None);
+        };
+        let rows = profile
+            .during(Stage::NotCarried, || -> Result<Vec<NotCarried>> {
+                let text = self.prepared.syntax.decode(document.bytes)?;
+                Ok(carried.not_carried(&json::parse(&text)?))
+            })
+            .explained_by(ErrorKind::Document)?;
+        match profile.watch.outgrown_by_its_end() {
+            Some(outgrown) => Err(outgrown),
+            None => Ok(Some(rows)),
+        }
     }
 
     /// Each occurrence of a path the accounting says is carried that a conversion of the
@@ -358,6 +384,7 @@ impl Loaded {
         let run = run::convert_with(&self.prepared, source(document), &profile, options.asked())?;
         let mut conversion =
             profile.during(Stage::Summary, || self.conversion(run, options.asked()))?;
+        conversion.not_carried = self.not_carried(document, options, &profile)?;
         conversion.stages = Some(profile.stages());
         Ok((conversion, profile.queries()))
     }
@@ -381,6 +408,7 @@ impl Loaded {
             gap_severities: self.prepared.gap_severities.clone(),
             quads: run.quads,
             findings,
+            not_carried: None,
             stages: None,
             serialising: AtomicU64::default(),
         })
@@ -417,6 +445,7 @@ pub struct Conversion {
     gap_severities: std::collections::HashMap<String, String>,
     quads: Vec<Quad>,
     findings: Option<Vec<Quad>>,
+    not_carried: Option<Vec<NotCarried>>,
     stages: Option<Vec<StageTime>>,
     serialising: AtomicU64,
 }
@@ -438,6 +467,13 @@ impl Conversion {
                 serialise_at(findings, format, &self.findings_prefixes, relative_to)?.into_bytes(),
             ))
         })
+    }
+
+    /// Each place of the document the adapter's list of carried fields does not carry, sorted by
+    /// place; `None` where the convert did not ask, or the adapter names no list or has no JSON
+    /// Schema to read the types of its nodes from.
+    pub fn not_carried_rows(&self) -> Option<&[NotCarried]> {
+        self.not_carried.as_deref()
     }
 
     /// The findings the convert asked for as the rows a conversion test names as its expected
@@ -474,14 +510,16 @@ impl Conversion {
     }
 }
 
-/// `findings` asks for every finding but the census, and `census` for the census: neither is
-/// asked for by default.
+/// `findings` asks for every finding but the census, and `census` for the census; `not_carried`
+/// asks for the count of what the adapter's list of carried fields does not carry. None is asked
+/// for by default.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ConvertOptions {
     pub executor: Executor,
     pub budgets: Budgets,
     pub findings: bool,
     pub census: bool,
+    pub not_carried: bool,
 }
 
 impl ConvertOptions {
