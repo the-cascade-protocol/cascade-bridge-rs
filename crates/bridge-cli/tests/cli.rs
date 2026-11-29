@@ -3,9 +3,9 @@ mod common;
 use cascade_bridge::oxrdf::Term;
 use cascade_bridge::oxrdfio::{self, RdfFormat};
 use common::{
-    a_folder_of_three_documents, canonical, canonical_lines, copied_to, map_of, names, outcomes,
-    owing_a_title, quads, read_at_its_own_iri, results, scratch, tiny, tiny_without_accounting,
-    vocabularies, BASE, MAX_LENGTH,
+    a_folder_of_three_documents, an_adapter_with_a_list, canonical, canonical_lines, copied_to,
+    map_of, names, outcomes, owing_a_title, quads, read_at_its_own_iri, results, scratch, tiny,
+    tiny_without_accounting, vocabularies, BASE, COVERAGE_OF_AN_ADAPTER_WITH_A_LIST, MAX_LENGTH,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command, Stdio};
@@ -1364,6 +1364,27 @@ mod surveying_a_folder {
             String::from_utf8_lossy(&run.stderr).contains("no-such-folder"),
             "{}",
             String::from_utf8_lossy(&run.stderr)
+        );
+    }
+}
+
+/// Saying what an adapter's list does not cover · cascade-bridge coverage
+///
+/// `coverage` reads an adapter's list of carried fields against its source schema, with no
+/// document, and prints as TSV what the list leaves out and what it names that the schema does not
+/// define.
+mod saying_what_the_list_does_not_cover {
+    use super::*;
+
+    #[test]
+    fn prints_the_fields_and_the_types_the_list_leaves_out_and_the_lines_the_schema_lacks() {
+        let adapter = scratch();
+        an_adapter_with_a_list(adapter.path());
+        let run = cascade_bridge(&["coverage", &adapter.path().to_string_lossy()]);
+        succeeded(&run);
+        assert_eq!(
+            String::from_utf8_lossy(&run.stdout),
+            COVERAGE_OF_AN_ADAPTER_WITH_A_LIST
         );
     }
 }

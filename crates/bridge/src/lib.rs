@@ -6,6 +6,7 @@
 mod accounting;
 mod annotation;
 mod budget;
+mod carried;
 mod compiled;
 mod decode;
 mod earl;
