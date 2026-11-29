@@ -1,8 +1,9 @@
-// What an adapter's small tests call. `convert` runs the adapter in the working folder over one
+// What an adapter's small tests call. `convert` runs the adapter the test file sits in over one
 // document and gives back what it made as plain objects; `change` copies a document with one place
 // set or removed. The vocabulary is read from the clone beside the adapter that is named as the
 // repository its crate names.
-import { basename, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { Adapter, describe } from "../../package/dist/node.js";
 import { complete, Folder, METADATA } from "./host.mjs";
 
@@ -20,10 +21,12 @@ const PREFIXES = {
 let loaded;
 function adapter() {
   if (loaded === undefined) {
-    const folder = new Folder(process.cwd()).withEveryFile();
+    const root = adapterRoot(dirname(resolve(process.argv[1])));
+    const folder = new Folder(root).withEveryFile();
     const description = describe(folder.iri, folder.read(METADATA));
     const repository = description.vocabulary?.repository;
-    const vocabulary = repository && new Folder(resolve("..", basename(repository))).with(description.vocabulary.files);
+    const beside = repository && resolve(root, "..", basename(repository));
+    const vocabulary = repository && new Folder(beside).with(description.vocabulary.files);
     loaded = {
       folder,
       bridge: complete({ adapter: folder, vocabulary }, (a, v) => Adapter.load(a, v)),
@@ -133,8 +136,21 @@ export function change(document, path, value) {
   const copy = structuredClone(document);
   const steps = path.replace(/\[(\d+)\]/g, ".$1").split(".");
   let holder = copy;
-  for (const step of steps.slice(0, -1)) holder = holder[step] ??= {};
-  if (value === undefined) delete holder[steps.at(-1)];
-  else holder[steps.at(-1)] = value;
+  steps.slice(0, -1).forEach((step, index) => {
+    holder = holder[step] ??= /^\d+$/.test(steps[index + 1]) ? [] : {};
+  });
+  const last = steps.at(-1);
+  if (value !== undefined) holder[last] = value;
+  else if (Array.isArray(holder)) holder.splice(Number(last), 1);
+  else delete holder[last];
   return copy;
+}
+
+// The adapter's folder: the nearest one at or above `start` that holds the crate's metadata file, so a test
+// runs from the adapter's root, from its tests folder or from anywhere else.
+export function adapterRoot(start) {
+  for (let folder = resolve(start); ; folder = dirname(folder)) {
+    if (existsSync(join(folder, METADATA))) return folder;
+    if (dirname(folder) === folder) throw new Error(`no ${METADATA} in ${resolve(start)} or any folder above it`);
+  }
 }

@@ -73,6 +73,8 @@ jobs:
         working-directory: ${{ github.event.repository.name }}
       - run: node --test package/tests/
         working-directory: ${{ github.event.repository.name }}
+      - run: node --test hosts/node/small-tests.test.mjs
+        working-directory: ${{ github.event.repository.name }}
       - run: npx --yes typescript@7.0.2 --noEmit --strict package/tests/consumer.ts
         working-directory: ${{ github.event.repository.name }}
       # A required check, so a pull request whose compiler change makes a shipped query fall back to
