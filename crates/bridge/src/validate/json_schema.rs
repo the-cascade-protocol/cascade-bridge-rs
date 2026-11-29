@@ -797,6 +797,10 @@ impl Schema for JsonSchema {
             })
             .collect())
     }
+
+    fn json(&self) -> Option<&JsonSchema> {
+        Some(self)
+    }
 }
 
 #[cfg(test)]

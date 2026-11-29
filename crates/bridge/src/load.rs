@@ -1,16 +1,16 @@
 use crate::error::{Error, ErrorKind, Explained, Result};
 use crate::resolver::Resolver;
 use crate::terms::{
-    BRIDGE_ADAPTER, BRIDGE_CASCADE_VOCABULARY_REPOSITORY, BRIDGE_DETECT_QUERY,
-    BRIDGE_DOCUMENT_SCHEMA, BRIDGE_DOCUMENT_TABLE_QUERY, BRIDGE_DOC_ROOT_ELEMENT_NAME,
-    BRIDGE_DOC_ROOT_MEMBER_NAME, BRIDGE_DOC_ROOT_MEMBER_VALUE, BRIDGE_ELEMENT_NAME_BREAKING_TEXT,
-    BRIDGE_ELEMENT_NAME_OF_EACH_RECORD, BRIDGE_ENVELOPE, BRIDGE_FINDINGS_QUERY, BRIDGE_GAP_SCHEME,
-    BRIDGE_JSON_PATH_OF_EACH_RECORD, BRIDGE_MAPPING,
+    BRIDGE_ADAPTER, BRIDGE_CARRIED_FIELDS, BRIDGE_CASCADE_VOCABULARY_REPOSITORY,
+    BRIDGE_DETECT_QUERY, BRIDGE_DOCUMENT_SCHEMA, BRIDGE_DOCUMENT_TABLE_QUERY,
+    BRIDGE_DOC_ROOT_ELEMENT_NAME, BRIDGE_DOC_ROOT_MEMBER_NAME, BRIDGE_DOC_ROOT_MEMBER_VALUE,
+    BRIDGE_ELEMENT_NAME_BREAKING_TEXT, BRIDGE_ELEMENT_NAME_OF_EACH_RECORD, BRIDGE_ENVELOPE,
+    BRIDGE_FINDINGS_QUERY, BRIDGE_GAP_SCHEME, BRIDGE_JSON_PATH_OF_EACH_RECORD, BRIDGE_MAPPING,
     BRIDGE_PATH_OF_CONTAINED_CONTENT_BELOW_CONTENT, BRIDGE_PATH_OF_CONTENT_IN_RECORD,
-    BRIDGE_PATH_OF_RECORD_KIND_BELOW_CONTENT, BRIDGE_REQUIRES_PROFILE, BRIDGE_SOURCE_ACCOUNTING,
-    BRIDGE_SOURCE_MEDIA_TYPE, BRIDGE_SOURCE_SCHEMA, BRIDGE_TABLE, BRIDGE_TEST_MANIFEST,
-    BRIDGE_VOCABULARY_FILE, RDF_FIRST, RDF_NIL, RDF_REST, RDF_TYPE, SCHEMA_ABOUT,
-    SCHEMA_IDENTIFIER, SCHEMA_NAME, SCHEMA_VERSION,
+    BRIDGE_PATH_OF_RECORD_KIND_BELOW_CONTENT, BRIDGE_PATH_OF_TYPE_ID_BELOW_NODE,
+    BRIDGE_REQUIRES_PROFILE, BRIDGE_SOURCE_ACCOUNTING, BRIDGE_SOURCE_MEDIA_TYPE,
+    BRIDGE_SOURCE_SCHEMA, BRIDGE_TABLE, BRIDGE_TEST_MANIFEST, BRIDGE_VOCABULARY_FILE, RDF_FIRST,
+    RDF_NIL, RDF_REST, RDF_TYPE, SCHEMA_ABOUT, SCHEMA_IDENTIFIER, SCHEMA_NAME, SCHEMA_VERSION,
 };
 use oxrdf::{Graph, NamedNode, NamedOrBlankNode, Term, Triple};
 use oxrdfio::{JsonLdProfile, JsonLdProfileSet, LoadedDocument, RdfFormat, RdfParser};
@@ -64,6 +64,8 @@ pub(crate) struct Adapter {
     /// Paths in the checkout the engine command is given, not files of the crate.
     pub(crate) vocabulary_files: Vec<String>,
     pub(crate) source_accounting: Option<String>,
+    pub(crate) carried_fields: Option<String>,
+    pub(crate) paths_of_type_id_below_node: Vec<String>,
     pub(crate) gap_scheme: Option<String>,
     pub(crate) required_profiles: Vec<String>,
     pub(crate) mappings: Vec<String>,
@@ -288,6 +290,12 @@ fn crate_read(metadata: &[u8], root: &str) -> Result<Adapter> {
         source_schema: one(&graph, &root_subject, BRIDGE_SOURCE_SCHEMA)?,
         vocabulary_files: values(&graph, &root_subject, BRIDGE_VOCABULARY_FILE)?,
         source_accounting: one(&graph, &root_subject, BRIDGE_SOURCE_ACCOUNTING)?,
+        carried_fields: one(&graph, &root_subject, BRIDGE_CARRIED_FIELDS)?,
+        paths_of_type_id_below_node: values(
+            &graph,
+            &root_subject,
+            BRIDGE_PATH_OF_TYPE_ID_BELOW_NODE,
+        )?,
         gap_scheme: one(&graph, &root_subject, BRIDGE_GAP_SCHEME)?,
         required_profiles: values(&graph, &root_subject, BRIDGE_REQUIRES_PROFILE)?,
         mappings: values(&graph, &root_subject, BRIDGE_MAPPING)?,

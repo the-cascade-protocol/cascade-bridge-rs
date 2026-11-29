@@ -12,6 +12,7 @@ use crate::resolver::Resolver;
 use crate::survey::{Seen, Survey};
 use crate::syntax::{Addresses, Respelling, Syntax};
 use crate::terms::SCHEMA_ENCODING_FORMAT;
+use crate::validate::json_schema::JsonSchema;
 use crate::validate::Schema;
 use crate::vocabulary::Vocabulary;
 use oxigraph::model::Quad;
@@ -97,6 +98,11 @@ impl Prepared {
             .and_then(|chosen| self.envelopes[chosen].source_schema)
             .or(self.source_schema)
             .map(|index| self.source_schemas.compiled[index].as_ref())
+    }
+
+    /// The adapter's own source schema, where it is a JSON Schema the adapter was loaded with.
+    pub(crate) fn json_source_schema(&self) -> Option<&JsonSchema> {
+        self.source_schema(None)?.json()
     }
 
     fn named_envelope(&self, iri: &str) -> Result<usize> {

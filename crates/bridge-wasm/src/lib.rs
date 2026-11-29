@@ -160,6 +160,14 @@ export interface SurveyReport {
   /** Every path the survey saw, as `cascade-bridge survey --tsv` writes it. */
   tsv: string;
 }
+
+export interface CoverageRow {
+  list: "not-carried" | "type-not-named" | "not-in-schema";
+  place: string;
+  schemaType?: string;
+  /** The number of direct members of `schemaType`, where it has any. */
+  fieldsBelow?: number;
+}
 "#;
 
 #[wasm_bindgen]
@@ -190,6 +198,8 @@ extern "C" {
     pub type StageTimesValue;
     #[wasm_bindgen(typescript_type = "string[]")]
     pub type StringsValue;
+    #[wasm_bindgen(typescript_type = "CoverageRow[]")]
+    pub type CoverageRowsValue;
 }
 
 static FAULTED: AtomicBool = AtomicBool::new(false);
@@ -719,6 +729,29 @@ impl Adapter {
         self.loaded
             .survey(&mut into.inner, name, &read.document())
             .map_err(thrown)
+    }
+
+    /// What the adapter's list of carried fields does not cover of its source schema, as
+    /// `cascade-bridge coverage` prints it; it reads no document.
+    pub fn coverage(&self) -> Result<CoverageRowsValue, JsValue> {
+        guarded()?;
+        let rows = self.loaded.coverage().map_err(thrown)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let value = JsValue::from(Object::new());
+                set(&value, "list", &row.list.name().into());
+                set(&value, "place", &row.place.into());
+                if let Some(schema_type) = row.schema_type {
+                    set(&value, "schemaType", &schema_type.into());
+                }
+                if let Some(fields_below) = row.fields_below {
+                    set(&value, "fieldsBelow", &fields_below.into());
+                }
+                value
+            })
+            .collect::<Array>()
+            .unchecked_into())
     }
 
     /// Each occurrence of a path the accounting says is carried that a conversion of the

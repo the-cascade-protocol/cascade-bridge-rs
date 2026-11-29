@@ -79,6 +79,8 @@ terms! {
     BRIDGE_THIS_RECORD = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "thisRecord";
     BRIDGE_SCHEMA_RULE_UNNAMED = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "schemaRuleUnnamed";
     BRIDGE_SOURCE_ACCOUNTING = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "sourceAccounting";
+    BRIDGE_CARRIED_FIELDS = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "carriedFields";
+    BRIDGE_PATH_OF_TYPE_ID_BELOW_NODE = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "pathOfTypeIdBelowNode";
     BRIDGE_PATH_ENTRY = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "PathEntry";
     BRIDGE_SOURCE_PATH = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "sourcePath";
     BRIDGE_GAP_SCHEME = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "gapScheme";
