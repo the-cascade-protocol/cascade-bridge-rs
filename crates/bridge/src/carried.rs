@@ -409,6 +409,9 @@ struct Counting<'c> {
 
 impl Counting<'_> {
     fn count(&mut self, place: String) {
+        if place.is_empty() {
+            return;
+        }
         let first = json::pointer(&self.at);
         self.counted.entry(place).or_insert((0, first)).0 += 1;
     }
