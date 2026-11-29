@@ -100,6 +100,9 @@ function nodes(ntriples) {
 // - `node(term)`: the node a term of the version points at, such as `node(version["cascade:resultQuantity"])`, in
 //   the shape of `version`; { } where the adapter wrote none, so a test fails on the value it expected. It also
 //   takes a node's id, `node(version["cascade:resultQuantity"][0])`.
+// - `detected`: whether the adapter claims the document (undefined where it names no detect query).
+// - `document`: `{ attributedTo: [record ids], associations: [{ agent, role }] }`, what the document as a whole says
+//   about who it is attributed to, sorted by role.
 // `envelope` is an IRI against the adapter's crate ("#envelope-resource"); `facts` a path in the adapter.
 export function convert(document, { at = "", envelope, facts } = {}) {
   const { conversion, get, arrivals, placeOf } = run(document, envelope, facts);
@@ -126,7 +129,19 @@ export function convert(document, { at = "", envelope, facts } = {}) {
     absent,
     notes: notesAt(conversion, placeOf(arrival)),
     node,
+    detected: conversion.detected,
+    document: documentOf(get, arrival),
   };
+}
+
+// Who the document is attributed to, and in what roles, from the node that wrote it (the source of the arrival).
+function documentOf(get, arrival) {
+  const source = get(arrival["oa:hasSource"]?.[0]);
+  const associations = (source["prov:wasGeneratedBy"] ?? [])
+    .flatMap((id) => get(id)["prov:qualifiedAssociation"] ?? [])
+    .map((id) => ({ agent: get(id)["prov:agent"]?.[0], role: get(id)["prov:hadRole"]?.[0] }))
+    .sort((a, b) => `${a.role}${a.agent}`.localeCompare(`${b.role}${b.agent}`));
+  return { attributedTo: source["prov:wasAttributedTo"] ?? [], associations };
 }
 
 // What the adapter reported about the resource at `at` when it made no record of it, such as a vital sign,
