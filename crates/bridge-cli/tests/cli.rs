@@ -572,39 +572,6 @@ mod writing_findings {
         String::from_utf8(std::fs::read(&written).expect("the written rows")).expect("utf-8")
     }
 
-    fn rows_written_for_notes_counted_twice(input: &str) -> String {
-        let scratch = scratch();
-        let adapter = scratch.path().join("adapter");
-        copied_to(&tiny(), &adapter);
-        let query = adapter.join("mapping/item-note-findings.rq");
-        let text = std::fs::read_to_string(&query).expect("the note query");
-        let ends = "sh:resultSeverity sh:Info .\n}";
-        assert!(
-            text.contains(ends),
-            "the note query ends as the rewrite expects"
-        );
-        std::fs::write(
-            &query,
-            text.replace(
-                ends,
-                "sh:resultSeverity sh:Info ;\n    <https://ns.cascadeprotocol.org/cascade#occurrenceCount> 2 .\n}",
-            ),
-        )
-        .expect("the rewritten query");
-        let written = scratch.path().join("rows.tsv");
-        let run = cascade_bridge(&[
-            "convert",
-            &adapter.to_string_lossy(),
-            &adapter.join("fixtures/in").join(input).to_string_lossy(),
-            "--vocabularies",
-            &vocabularies().to_string_lossy(),
-            "--finding-rows",
-            &written.to_string_lossy(),
-        ]);
-        succeeded(&run);
-        String::from_utf8(std::fs::read(&written).expect("the written rows")).expect("utf-8")
-    }
-
     /// writes one sorted row for each finding with `--finding-rows <file>`, in the form a test names as its expected findings
     #[test]
     fn writes_one_sorted_row_for_each_finding_with_finding_rows() {
@@ -615,21 +582,6 @@ mod writing_findings {
                 "?body\t?record\t?at\t?value\n{body}itemHasNoTitle>\t\"/catalog/item[2]\"\t\t\n{body}noteHasNoTerm>\t\"/catalog/item[1]\"\t\"note[1]\"\t\n"
             )
         );
-    }
-
-    /// adds the count column only where a finding carries a count
-    #[test]
-    fn adds_the_count_column_only_where_a_finding_carries_a_count() {
-        let rows = rows_written_for_notes_counted_twice("order.xml");
-        assert!(
-            rows.starts_with("?body\t?record\t?at\t?value\t?count\n"),
-            "{rows}"
-        );
-        assert!(
-            rows.contains("\"note[1]\"\t\t2\n"),
-            "the finding that carries a count: {rows}"
-        );
-        assert!(!rows_written_for("two.xml").contains("?count"));
     }
 
     /// refuses a finding a row cannot hold, naming it, where the note query says more than a row does
@@ -644,6 +596,10 @@ mod writing_findings {
             (
                 "sh:resultSeverity sh:Warning .\n}",
                 "http://www.w3.org/ns/shacl#Warning",
+            ),
+            (
+                "sh:resultSeverity sh:Info ;\n    <https://ns.cascadeprotocol.org/cascade#occurrenceCount> 2 .\n}",
+                "https://ns.cascadeprotocol.org/cascade#occurrenceCount",
             ),
         ] {
             let scratch = scratch();

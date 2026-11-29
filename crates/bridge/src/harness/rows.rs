@@ -75,15 +75,6 @@ impl Case {
         self
     }
 
-    fn counted_rows(mut self, rows: &[&str]) -> Self {
-        self.result = "bridge:expectedFindingRows <findings/subject.tsv>".to_owned();
-        self.files.push((
-            "fixtures/findings/subject.tsv",
-            format!("?body\t?record\t?at\t?value\t?count\n{}", lines(rows)),
-        ));
-        self
-    }
-
     fn file(mut self, text: &str) -> Self {
         self.result = "bridge:expectedFindingRows <findings/subject.tsv>".to_owned();
         self.files
@@ -247,38 +238,38 @@ mod tests {
                         "/catalog/item[1]",
                         "",
                         "",
-                    ) + "\t",
+                    ),
                     row(
                         &format!("{CATALOG}noteHasNoTerm"),
                         "/catalog/item[1]",
                         "note[1]",
                         "",
-                    ) + "\t",
+                    ),
                     row(
                         &format!("{CATALOG}noteHasNoTerm"),
                         "/catalog/item[1]",
                         "note[2]",
                         "",
-                    ) + "\t",
-                    once.clone() + "\t",
+                    ),
+                    once.clone(),
                 ];
                 let result = Case::of("order.xml", "order.ttl")
-                    .counted_rows(&borrowed(&rows))
+                    .rows(&borrowed(&rows))
                     .judged();
                 assert_eq!(result.outcome, Outcome::Passed, "{}", said(&result));
 
                 let mut once_too_few = rows.to_vec();
                 once_too_few.remove(3);
                 let result = Case::of("order.xml", "order.ttl")
-                    .counted_rows(&borrowed(&once_too_few))
+                    .rows(&borrowed(&once_too_few))
                     .judged();
                 assert_eq!(result.outcome, Outcome::Failed, "{}", said(&result));
                 assert!(said(&result).contains("extra row"), "{}", said(&result));
 
                 let mut twice = rows.to_vec();
-                twice.push(once + "\t");
+                twice.push(once);
                 let result = Case::of("order.xml", "order.ttl")
-                    .counted_rows(&borrowed(&twice))
+                    .rows(&borrowed(&twice))
                     .judged();
                 assert_eq!(result.outcome, Outcome::Failed, "{}", said(&result));
                 assert!(
@@ -374,17 +365,6 @@ mod tests {
                         said(&result)
                     );
                 }
-            }
-
-            #[test]
-            fn reads_a_count_cell_of_one_as_no_count() {
-                let rows: Vec<String> = the_rows_of_two()
-                    .into_iter()
-                    .zip(["\t", "\t1", "\t"])
-                    .map(|(row, count)| format!("{row}{count}"))
-                    .collect();
-                let result = two().counted_rows(&borrowed(&rows)).judged();
-                assert_eq!(result.outcome, Outcome::Passed, "{}", said(&result));
             }
 
             #[test]
