@@ -91,6 +91,8 @@ function nodes(ntriples) {
 // - `absent`: each value the source said was absent and why, as { property: reason }.
 // - `notes`: what it reported, as { place in the record: { note: value } }; a note on no one place,
 //   such as the source schema's, is under "".
+// - `node(id)`: a node a term of the version points at, such as `node(version["cascade:resultQuantity"][0])`, in the
+//   shape of `version`; { } where the adapter wrote no such node.
 // `envelope` is an IRI against the adapter's crate ("#envelope-resource"); `facts` a path in the adapter.
 export function convert(document, { at = "", envelope, facts } = {}) {
   const { folder, bridge } = adapter();
@@ -127,7 +129,7 @@ export function convert(document, { at = "", envelope, facts } = {}) {
     if (body === undefined || (of ?? "") !== at) continue;
     (notes[place ?? ""] ??= {})[body] = value;
   }
-  return { version, record, arrival, absent, notes };
+  return { version, record, arrival, absent, notes, node: get };
 }
 
 // A copy of `document` with the place at `path` set to `value`, or removed where `value` is
