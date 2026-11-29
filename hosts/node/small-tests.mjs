@@ -139,6 +139,13 @@ export function reportedWithoutRecord(document, { at = "", envelope, facts } = {
   return notesAt(conversion, at);
 }
 
+// A note raised twice at one place keeps both values, as a sorted list; a note raised once is its value.
+function keep(at, body, value) {
+  if (!(body in at)) at[body] = value;
+  else if (value !== undefined && ![].concat(at[body]).includes(value))
+    at[body] = [].concat(at[body] ?? [], value).sort();
+}
+
 // Exported for the helper's own test.
 export function notesAt(conversion, at) {
   const notes = {};
@@ -153,9 +160,9 @@ export function notesAt(conversion, at) {
       const whole = plain(place === undefined ? of : `${of}/${place}`);
       const record = plain(at);
       const key = whole === record ? "" : whole.startsWith(`${record}/`) ? whole.slice(record.length + 1) : whole;
-      (notes[key] ??= {})[body] = value;
+      keep((notes[key] ??= {}), body, value);
     } else if ((of ?? "") === at) {
-      (notes[place ?? ""] ??= {})[body] = value;
+      keep((notes[place ?? ""] ??= {}), body, value);
     }
   }
   return notes;
