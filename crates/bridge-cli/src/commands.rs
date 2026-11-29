@@ -9,7 +9,7 @@ use std::io::Write as _;
 use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage: cascade-bridge test <adapter-dir> [--vocabularies <directory>] [--earl <out.ttl>] [--fallbacks <out.json>] [--datasets] [--executor compiled|spareval|both] [--memory-budget-mib <1-3072>] [--time-budget-seconds <n>] [--owed]
-       cascade-bridge convert <adapter-dir> <document> [--envelope <iri>] [--facts <file>] [--vocabularies <directory>] [--out <file>] [--findings <file>] [--finding-rows <file>] [--format turtle|ntriples] [--executor compiled|spareval|both] [--memory-budget-mib <1-3072>] [--time-budget-seconds <n>] [--profile] [--skip schema|shapes|findings] [--owed]
+       cascade-bridge convert <adapter-dir> <document> [--envelope <iri>] [--facts <file>] [--vocabularies <directory>] [--out <file>] [--findings <file>] [--finding-rows <file>] [--not-carried <file>] [--format turtle|ntriples] [--executor compiled|spareval|both] [--memory-budget-mib <1-3072>] [--time-budget-seconds <n>] [--profile] [--skip schema|shapes|findings] [--owed]
        cascade-bridge explain <adapter-dir> [--vocabularies <directory>]
        cascade-bridge survey <adapter-dir> <folder> [--envelope <iri>] [--tsv <file>] [--kind <kind>] [--under <path>]
        cascade-bridge coverage <adapter-dir>
@@ -17,6 +17,7 @@ const USAGE: &str = "usage: cascade-bridge test <adapter-dir> [--vocabularies <d
 
 --skip is for measuring only: the run leaves out the source schema check, the output shapes check or the findings queries, and its conversion is not a validated one.
 --finding-rows writes the findings --findings writes as the rows a conversion test names as its expected findings: one sorted line each, the count column only where a finding carries a count.
+--not-carried writes as TSV each place of the document the adapter's list of carried fields does not carry, with how many nodes stand there and the address of the first: ?place, ?count, ?first. An adapter with no list, or one that reads XML, gives the header alone.
 --owed lists each occurrence of a path the accounting says is carried, or whose gap the adapter reports, that a conversion owes and neither writes nor reports, one per line: after test's entries, every one an entry failed for; in place of convert's graph, the document's.
 survey converts nothing: it lifts each file directly in <folder> and reads each path of its records against the adapter's accounting, then prints the paths no entry covers, the paths whose entry says no Cascade term carries them, and the paths whose entry says they are left out on purpose, ranked by the documents that hold each, and lists each file it could not read. A path is a place: one written in a bare record and in an envelope's content member is one row, saying the forms it was written in. --tsv writes every place it saw to <file>, the forms as its last column; --kind keeps one record kind; --under keeps a place and the places below it; --envelope reads every document in that envelope. It exits 0 once the adapter was read, and 2 where it was not, an empty folder included.
 coverage converts nothing and reads no document: it prints as TSV what the adapter's list of carried fields does not cover of its source schema, ?list being not-carried (a field of a type the list names that no line carries, one row for a field with fields of its own), type-not-named (a type a node can state that the list has no line of) or not-in-schema (a line the schema does not define).";
@@ -55,6 +56,7 @@ struct Convert {
     out: Option<String>,
     findings: Option<String>,
     finding_rows: Option<String>,
+    not_carried: Option<String>,
     format: Format,
     executor: Executor,
     budgets: Budgets,
@@ -70,6 +72,7 @@ impl Convert {
             budgets: self.budgets,
             findings: self.findings.is_some() || self.finding_rows.is_some(),
             census: self.findings.is_some() || self.finding_rows.is_some(),
+            not_carried: self.not_carried.is_some(),
         }
     }
 }
@@ -140,6 +143,7 @@ fn parse(argv: impl IntoIterator<Item = String>) -> Option<Command> {
                 out: None,
                 findings: None,
                 finding_rows: None,
+                not_carried: None,
                 format: Format::Turtle,
                 executor: Executor::default(),
                 budgets: Budgets::default(),
@@ -155,6 +159,7 @@ fn parse(argv: impl IntoIterator<Item = String>) -> Option<Command> {
                     "--out" => arguments.out = Some(argv.next()?),
                     "--findings" => arguments.findings = Some(argv.next()?),
                     "--finding-rows" => arguments.finding_rows = Some(argv.next()?),
+                    "--not-carried" => arguments.not_carried = Some(argv.next()?),
                     "--format" => arguments.format = Format::named(&argv.next()?)?,
                     "--executor" => arguments.executor = Executor::named(&argv.next()?)?,
                     "--memory-budget-mib" => {
@@ -661,6 +666,14 @@ fn convert(arguments: &Convert) -> Result<u8, String> {
             .unwrap_or_default();
         written(path, &rows)?;
         eprintln!("Rows     {path}");
+    }
+    if let Some(path) = &arguments.not_carried {
+        let mut rows = String::from("?place\t?count\t?first\n");
+        for row in conversion.not_carried_rows().unwrap_or_default() {
+            let _ = writeln!(rows, "{}\t{}\t{}", row.place, row.count, row.first);
+        }
+        written(path, rows.as_bytes())?;
+        eprintln!("Left out {path}");
     }
 
     if let Some(stages) = conversion.stages() {

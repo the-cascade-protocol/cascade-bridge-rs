@@ -87,6 +87,7 @@ const LISTING_SCHEMA: &str = r##"{
     "AllergyIntolerance": {"properties": {
       "resourceType": {"const": "AllergyIntolerance"},
       "onsetString": {"type": "string"},
+      "_onsetString": {"$ref": "#/definitions/Element"},
       "code": {"$ref": "#/definitions/CodeableConcept"},
       "substance": {"$ref": "#/definitions/CodeableConcept"},
       "note": {"type": "array", "items": {"$ref": "#/definitions/Annotation"}},
@@ -99,6 +100,7 @@ const LISTING_SCHEMA: &str = r##"{
     "Coding": {"properties": {"code": {"type": "string"}}},
     "Annotation": {"properties": {"text": {"type": "string"}, "time": {"type": "string"}}},
     "Encounter": {"properties": {"resourceType": {"const": "Encounter"}}},
+    "Element": {"properties": {"extension": {"type": "array", "items": {"$ref": "#/definitions/Extension"}}}},
     "Extension": {"properties": {"url": {"type": "string"}, "valueString": {"type": "string"}}}
   }
 }"##;
@@ -118,6 +120,14 @@ pub fn an_adapter_with_a_list(to: &Path) {
         std::fs::write(to.join(name), text).expect("a file of the adapter");
     }
 }
+
+/// A document of `an_adapter_with_a_list` whose `code` is carried and whose `onsetString` is not,
+/// with an `_onsetString` beside it.
+pub const A_DOCUMENT_THE_LIST_LEAVES_SOME_OF: &str = r#"{"resourceType": "AllergyIntolerance", "code": {"text": "Penicillin"}, "onsetString": "since childhood", "_onsetString": {"extension": []}}"#;
+
+/// The rows `convert --not-carried` writes of `A_DOCUMENT_THE_LIST_LEAVES_SOME_OF`.
+pub const NOT_CARRIED_OF_A_DOCUMENT: &str =
+    "?place\t?count\t?first\nAllergyIntolerance/onsetString\t1\t/onsetString\n";
 
 /// What `coverage` prints of `an_adapter_with_a_list`.
 pub const COVERAGE_OF_AN_ADAPTER_WITH_A_LIST: &str = "?list\t?place\t?schemaType\t?fieldsBelow

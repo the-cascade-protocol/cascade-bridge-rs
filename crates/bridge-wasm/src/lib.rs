@@ -65,6 +65,8 @@ export interface ConvertOptions {
   findings?: boolean;
   /** Asks for the census: a finding for each path of a record no accounting entry carries. Not asked for by default. */
   census?: boolean;
+  /** Asks for the places of the document the adapter's list of carried fields does not carry, into `Conversion.notCarried`. Not asked for by default. */
+  notCarried?: boolean;
   findingsRelativeTo?: string;
   /** Writes the findings `findings` and `census` asked for as the rows a conversion test names as its expected findings, into `Conversion.findingRows`. A finding a row cannot hold throws. */
   findingRows?: boolean;
@@ -107,6 +109,8 @@ export interface Conversion {
   findings?: Uint8Array;
   /** The rows of those findings, as UTF-8 text, where `ConvertOptions.findingRows` asked for them and the findings were asked for. */
   findingRows?: Uint8Array;
+  /** Each place of the document the adapter's list of carried fields does not carry, sorted by place, where `ConvertOptions.notCarried` asked and the adapter names a list and reads JSON; absent otherwise. */
+  notCarried?: NotCarriedRow[];
   records: number;
   triples: number;
   findingCount: number;
@@ -159,6 +163,14 @@ export interface SurveyReport {
   text: string;
   /** Every path the survey saw, as `cascade-bridge survey --tsv` writes it. */
   tsv: string;
+}
+
+export interface NotCarriedRow {
+  place: string;
+  /** The nodes at the place over the whole document. */
+  count: number;
+  /** The JSON Pointer of the first of them. */
+  first: string;
 }
 
 export interface CoverageRow {
@@ -626,6 +638,7 @@ impl Adapter {
                         budgets: self::budgets(&options)?,
                         findings: switch(&options, "findings")?,
                         census: switch(&options, "census")?,
+                        not_carried: switch(&options, "notCarried")?,
                     },
                 ),
                 None => (
@@ -669,6 +682,19 @@ impl Adapter {
             if let Some(rows) = conversion.finding_rows().map_err(thrown)? {
                 set(&value, "findingRows", &array(&rows));
             }
+        }
+        if let Some(not_carried) = conversion.not_carried_rows() {
+            let rows: Array = not_carried
+                .iter()
+                .map(|row| {
+                    let value = JsValue::from(Object::new());
+                    set(&value, "place", &row.place.as_str().into());
+                    set(&value, "count", &(row.count as f64).into());
+                    set(&value, "first", &row.first.as_str().into());
+                    value
+                })
+                .collect();
+            set(&value, "notCarried", &rows.into());
         }
         set(&value, "records", &(conversion.records as f64).into());
         set(&value, "triples", &(conversion.triples as f64).into());

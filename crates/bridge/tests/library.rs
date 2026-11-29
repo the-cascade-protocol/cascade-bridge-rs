@@ -578,6 +578,223 @@ mod converting_a_document {
     }
 }
 
+/// Counting what a document held that the adapter does not carry · ConvertOptions::not_carried, Conversion::not_carried_rows()
+///
+/// A JSON adapter that names a list of the fields it carries can count, for a document, each place
+/// the list does not carry, over the whole document. An adapter with no list, or one of XML, counts
+/// nothing, and asking is never an error.
+mod counting_what_a_document_held_that_the_adapter_does_not_carry {
+    use super::*;
+
+    const CRATE: &str = r##"{
+  "@context": [
+    "https://w3id.org/ro/crate/1.2/context",
+    {"bridge": "https://ns.cascadeprotocol.org/bridge/v1-draft#"}
+  ],
+  "@graph": [
+    {"@id": "ro-crate-metadata.json", "@type": "CreativeWork", "about": {"@id": "./"}},
+    {
+      "@id": "./",
+      "@type": ["Dataset", "bridge:Adapter"],
+      "bridge:sourceMediaType": "application/fhir+json",
+      "bridge:sourceSchema": {"@id": "schema.json"},
+      "bridge:mapping": [{"@id": "mapping.rq"}],
+      "bridge:envelope": [{"@id": "#bundle"}, {"@id": "#resource"}],
+      "bridge:carriedFields": {"@id": "carried.txt"},
+      "bridge:pathOfTypeIdBelowNode": ["*/resourceType"]
+    },
+    {
+      "@id": "#bundle",
+      "@type": "bridge:Envelope",
+      "bridge:docRootMemberName": "resourceType",
+      "bridge:docRootMemberValue": "Bundle",
+      "bridge:jsonPathOfEachRecord": "$.entry[*]",
+      "bridge:pathOfContentInRecord": "/resource",
+      "bridge:pathOfRecordKindBelowContent": "/resourceType"
+    },
+    {
+      "@id": "#resource",
+      "@type": "bridge:Envelope",
+      "bridge:docRootMemberName": "resourceType",
+      "bridge:jsonPathOfEachRecord": "$",
+      "bridge:pathOfContentInRecord": "",
+      "bridge:pathOfRecordKindBelowContent": "/resourceType"
+    }
+  ]
+}"##;
+
+    const SCHEMA: &str = r##"{
+  "$schema": "http://json-schema.org/draft-06/schema#",
+  "oneOf": [{"$ref": "#/definitions/AllergyIntolerance"}, {"$ref": "#/definitions/Bundle"}],
+  "definitions": {
+    "ResourceList": {"oneOf": [
+      {"$ref": "#/definitions/AllergyIntolerance"}, {"$ref": "#/definitions/Encounter"}
+    ]},
+    "AllergyIntolerance": {"properties": {
+      "resourceType": {"const": "AllergyIntolerance"},
+      "criticality": {"type": "string"},
+      "onsetString": {"type": "string"},
+      "reaction": {"type": "array", "items": {"$ref": "#/definitions/AllergyIntolerance_Reaction"}}
+    }},
+    "AllergyIntolerance_Reaction": {"properties": {
+      "substance": {"$ref": "#/definitions/CodeableConcept"},
+      "note": {"type": "array", "items": {"$ref": "#/definitions/Annotation"}}
+    }},
+    "Annotation": {"properties": {"authorString": {"type": "string"}, "text": {"type": "string"}}},
+    "CodeableConcept": {"properties": {"text": {"type": "string"}}},
+    "Bundle": {"properties": {
+      "resourceType": {"const": "Bundle"},
+      "entry": {"type": "array", "items": {"$ref": "#/definitions/Bundle_Entry"}}
+    }},
+    "Bundle_Entry": {"properties": {
+      "fullUrl": {"type": "string"},
+      "request": {"$ref": "#/definitions/Bundle_Entry_Request"},
+      "resource": {"$ref": "#/definitions/ResourceList"}
+    }},
+    "Bundle_Entry_Request": {"properties": {"method": {"type": "string"}}},
+    "Encounter": {"properties": {"resourceType": {"const": "Encounter"}, "status": {"type": "string"}}}
+  }
+}"##;
+
+    const LIST: &str = "Bundle/entry/fullUrl
+AllergyIntolerance/criticality
+AllergyIntolerance/reaction/note/text
+Annotation/text
+";
+
+    const ALLERGY: &str = r#"{
+  "resourceType": "AllergyIntolerance",
+  "criticality": "high",
+  "onsetString": "since childhood",
+  "reaction": [
+    {"substance": {"text": "Penicillin V"}, "note": [
+      {"authorString": "Dr. Lee", "text": "Hives within an hour."},
+      {"authorString": "Dr. Shah", "text": "None since."}
+    ]},
+    {"substance": {"text": "Amoxicillin"}},
+    {"substance": {"text": "Ampicillin"}}
+  ]
+}"#;
+
+    const BUNDLE: &str = r#"{
+  "resourceType": "Bundle",
+  "entry": [
+    {"fullUrl": "urn:uuid:1", "request": {"method": "POST"},
+     "resource": {"resourceType": "AllergyIntolerance", "criticality": "high"}},
+    {"fullUrl": "urn:uuid:2", "resource": {"resourceType": "Encounter", "status": "finished"}}
+  ]
+}"#;
+
+    type Counted = Option<Vec<(String, usize, String)>>;
+
+    fn adapter(crate_file: &str) -> Loaded {
+        let files: Files = [
+            ("ro-crate-metadata.json", crate_file),
+            ("schema.json", SCHEMA),
+            ("mapping.rq", "CONSTRUCT {} WHERE {}\n"),
+            ("carried.txt", LIST),
+        ]
+        .into_iter()
+        .map(|(path, text)| (path.to_owned(), text.as_bytes().to_vec()))
+        .collect();
+        load_named(named(&files, ADAPTER), None)
+            .unwrap_or_else(|error| panic!("the adapter does not load: {error}"))
+    }
+
+    fn converted(loaded: &Loaded, text: &[u8], not_carried: bool) -> Conversion {
+        loaded
+            .convert_with(
+                &document(text),
+                ConvertOptions {
+                    not_carried,
+                    ..ConvertOptions::default()
+                },
+            )
+            .unwrap_or_else(|error| panic!("the document does not convert: {error}"))
+    }
+
+    fn counted(loaded: &Loaded, text: &str) -> Counted {
+        converted(loaded, text.as_bytes(), true)
+            .not_carried_rows()
+            .map(|rows| {
+                rows.iter()
+                    .map(|row| (row.place.clone(), row.count, row.first.clone()))
+                    .collect()
+            })
+    }
+
+    fn rows(expected: &[(&str, usize, &str)]) -> Counted {
+        Some(
+            expected
+                .iter()
+                .map(|(place, count, first)| ((*place).to_owned(), *count, (*first).to_owned()))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn counts_each_place_of_a_document_the_list_does_not_carry_with_its_first_address() {
+        assert_eq!(
+            counted(&adapter(CRATE), ALLERGY),
+            rows(&[
+                ("AllergyIntolerance/onsetString", 1, "/onsetString"),
+                (
+                    "AllergyIntolerance/reaction/substance",
+                    3,
+                    "/reaction/0/substance"
+                ),
+                (
+                    "Annotation/authorString",
+                    2,
+                    "/reaction/0/note/0/authorString"
+                ),
+            ])
+        );
+    }
+
+    #[test]
+    fn counts_a_bundle_s_own_members_and_a_resource_the_list_has_no_line_of_beside_one_it_has() {
+        assert_eq!(
+            counted(&adapter(CRATE), BUNDLE),
+            rows(&[
+                ("Bundle/entry/request", 1, "/entry/0/request"),
+                ("Encounter", 1, "/entry/1/resource"),
+            ])
+        );
+    }
+
+    #[test]
+    fn counts_nothing_unless_asked() {
+        let loaded = adapter(CRATE);
+        assert!(converted(&loaded, ALLERGY.as_bytes(), false)
+            .not_carried_rows()
+            .is_none());
+    }
+
+    #[test]
+    fn returns_no_rows_for_an_adapter_that_names_no_list() {
+        let no_list = CRATE.replace("\"bridge:carriedFields\": {\"@id\": \"carried.txt\"},", "");
+        assert_eq!(counted(&adapter(&no_list), ALLERGY), None);
+    }
+
+    #[test]
+    fn returns_no_rows_for_an_xml_adapter_that_names_a_list() {
+        let mut files = tiny_to_load();
+        let crate_file = String::from_utf8(files["ro-crate-metadata.json"].clone())
+            .expect("the crate")
+            .replacen(
+                "\"bridge:sourceMediaType\": \"application/xml\",",
+                "\"bridge:sourceMediaType\": \"application/xml\", \"bridge:carriedFields\": {\"@id\": \"carried.txt\"},",
+                1,
+            );
+        files.insert("ro-crate-metadata.json".to_owned(), crate_file.into_bytes());
+        files.insert("carried.txt".to_owned(), b"item/title\n".to_vec());
+        let loaded = load(&files, &vocabulary());
+        let two = fixture("fixtures/in/two.xml");
+        assert!(converted(&loaded, &two, true).not_carried_rows().is_none());
+    }
+}
+
 /// Telling whose failure an error is · Error, ErrorKind
 ///
 /// Every failure says whose it is: the document's, the facts', the adapter's, the vocabulary's,

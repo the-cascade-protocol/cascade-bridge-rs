@@ -21,7 +21,7 @@ struct Line {
 
 impl Line {
     fn read(written: &str) -> Option<Self> {
-        if written.chars().any(char::is_whitespace) {
+        if written.chars().any(|c| c.is_whitespace() || c == '=') {
             return None;
         }
         let mut parts = written.split('/');
@@ -56,6 +56,19 @@ impl fmt::Display for Line {
     }
 }
 
+/// The line up to its first tab, or to a `#` that begins it or follows a space (a `#` inside a
+/// word is part of it), without the spaces before either.
+fn content_of(line: &str) -> &str {
+    let mut before = None;
+    for (at, character) in line.char_indices() {
+        if character == '\t' || (character == '#' && before.is_none_or(char::is_whitespace)) {
+            return line[..at].trim_end();
+        }
+        before = Some(character);
+    }
+    line
+}
+
 fn a_name_for_an_id(written: &str) -> Option<(&str, &str)> {
     let (name, id) = written.split_once(" = ")?;
     let word = |part: &str| !part.is_empty() && !part.chars().any(char::is_whitespace);
@@ -76,14 +89,23 @@ impl List {
             lines: Vec::new(),
             names: HashMap::new(),
         };
-        for (index, written) in text.lines().enumerate() {
+        for (index, line) in text.lines().enumerate() {
+            let written = content_of(line);
             if written.is_empty() {
                 continue;
             }
             if let Some((name, id)) = a_name_for_an_id(written) {
-                list.names
+                let named = list
+                    .names
                     .entry(id.to_owned())
                     .or_insert_with(|| name.to_owned());
+                if named != name {
+                    return Err(Error::adapter(format!(
+                        "the list of carried fields {file}, line {}: {written} gives the id a second \
+                         name, it is already {named}",
+                        index + 1
+                    )));
+                }
                 continue;
             }
             list.lines.push(Line::read(written).ok_or_else(|| {
@@ -110,6 +132,21 @@ impl List {
 
     fn name_of<'a>(&'a self, id: &'a str) -> &'a str {
         self.names.get(id).map_or(id, String::as_str)
+    }
+
+    /// Whether `name` is `_x`, `x_is_there` (the source schema defines `x`, or the document holds
+    /// it beside `_x`) and no line reads `x`: the member holds only what `x` is missing, and `x`'s
+    /// own row says so, so it is no place of its own.
+    fn is_beside_a_field_not_carried(
+        &self,
+        frames: &[Frame],
+        name: &str,
+        x_is_there: bool,
+    ) -> bool {
+        x_is_there
+            && name
+                .strip_prefix('_')
+                .is_some_and(|field| self.reach(frames, field).0 == Reach::Not)
     }
 
     /// How far the lines read through `frames` reach the field `step`, and the frames that go on
@@ -229,12 +266,11 @@ impl Reading {
 
 /// A place of a document no line carries, how many nodes stand there, and the JSON Pointer of the
 /// first of them.
-#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct NotCarried {
-    pub(crate) place: String,
-    pub(crate) count: usize,
-    pub(crate) first: String,
+pub struct NotCarried {
+    pub place: String,
+    pub count: usize,
+    pub first: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -348,7 +384,6 @@ impl Carried {
     }
 
     /// Each place of the JSON document no line carries, sorted by place.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn not_carried(&self, document: &Node) -> Vec<NotCarried> {
         let mut counting = Counting {
             carried: self,
@@ -382,6 +417,9 @@ struct Counting<'c> {
 
 impl Counting<'_> {
     fn count(&mut self, place: String) {
+        if place.is_empty() {
+            return;
+        }
         let first = json::pointer(&self.at);
         self.counted.entry(place).or_insert((0, first)).0 += 1;
     }
@@ -415,6 +453,13 @@ impl Counting<'_> {
         };
         let carried = self.carried;
         for (name, value) in members {
+            let beside = carried.list.is_beside_a_field_not_carried(
+                &reading.frames,
+                name,
+                members
+                    .iter()
+                    .any(|(other, _)| name.strip_prefix('_') == Some(other)),
+            );
             let stating = reading.stating.as_deref();
             if stating == Some(std::slice::from_ref(name)) {
                 continue;
@@ -429,11 +474,11 @@ impl Counting<'_> {
                 Value::Array(items) => {
                     for (index, item) in items.iter().enumerate() {
                         self.at.push(index.to_string());
-                        self.field(item, of, name, reading, below.clone());
+                        self.field(item, of, name, reading, below.clone(), beside);
                         self.at.pop();
                     }
                 }
-                _ => self.field(value, of, name, reading, below),
+                _ => self.field(value, of, name, reading, below, beside),
             }
             self.at.pop();
         }
@@ -446,6 +491,7 @@ impl Counting<'_> {
         name: &str,
         reading: &Reading,
         mut stating: Option<Vec<String>>,
+        beside: bool,
     ) {
         let carried = self.carried;
         let mut step = name;
@@ -463,7 +509,12 @@ impl Counting<'_> {
             carried.list.reach(&reading.frames, step)
         };
         let mut next = match reach {
-            Reach::Not => return self.count(reading.place(step)),
+            Reach::Not => {
+                if !beside {
+                    self.count(reading.place(step));
+                }
+                return;
+            }
             Reach::Everything => Reading {
                 everything: true,
                 ..reading.clone()
@@ -616,6 +667,12 @@ impl Carried {
             }
             match self.list.reach(&reading.frames, name) {
                 (Reach::Not, _) => {
+                    if self
+                        .list
+                        .is_beside_a_field_not_carried(&reading.frames, name, true)
+                    {
+                        continue;
+                    }
                     let fields_below = of
                         .and_then(|of| types.get(of))
                         .map(|defined| defined.members.len())

@@ -51,6 +51,7 @@ pub enum Stage {
     Findings,
     UnresolvedAddresses,
     Detect,
+    NotCarried,
     Summary,
     Serialising,
 }
@@ -74,6 +75,7 @@ impl Stage {
             Self::Findings => "findings",
             Self::UnresolvedAddresses => "unresolvedAddresses",
             Self::Detect => "detect",
+            Self::NotCarried => "notCarried",
             Self::Summary => "summary",
             Self::Serialising => "serialising",
         }
