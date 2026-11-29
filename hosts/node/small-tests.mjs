@@ -247,7 +247,8 @@ function parseXml(text) {
         const quote = found[2] === undefined ? "'" : '"';
         const start = end - found[0].length;
         const from = end - 1 - value.length;
-        const attribute = { name: found[1], value: decode(value), owner: element, quote, start, end, from, to: end - 1 };
+        const to = end - 1;
+        const attribute = { name: found[1], value: decode(value), owner: element, quote, start, end, from, to };
         element.attributes.push(attribute);
       }
       node.children.push(element);
