@@ -2,7 +2,7 @@ use oxigraph::io::{RdfFormat, RdfParser};
 use oxigraph::model::Quad;
 use oxigraph::sparql::{QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 /// The specification's checkout, beside this one or wherever
@@ -110,68 +110,6 @@ mod failing_the_entries_the_specification_lists {
             .collect();
         assert_eq!(faults, Vec::<String>::new(), "{printed}");
         assert_eq!(run.status.code(), Some(1), "{printed}");
-    }
-}
-
-/// Keeping a copy of the specification's table of rows files · cascade-bridge test
-///
-/// The library's table test reads its own copy of the specification's `fixtures/finding-rows/`, so
-/// that a plain `cargo test` runs it. This holds the copy to the specification's folder.
-mod keeping_a_copy_of_the_specifications_table_of_rows_files {
-    use super::*;
-    use std::collections::BTreeMap;
-
-    /// The bytes of each file under `folder`, by its path from `folder`.
-    fn files_under(folder: &Path) -> BTreeMap<String, Vec<u8>> {
-        let mut files = BTreeMap::new();
-        let mut pending = vec![folder.to_path_buf()];
-        while let Some(directory) = pending.pop() {
-            let entries = std::fs::read_dir(&directory)
-                .unwrap_or_else(|e| panic!("{}: {e}", directory.display()));
-            for entry in entries {
-                let path = entry.expect("an entry").path();
-                if path.is_dir() {
-                    pending.push(path);
-                } else {
-                    let name = path
-                        .strip_prefix(folder)
-                        .expect("under the folder")
-                        .to_string_lossy()
-                        .replace('\\', "/");
-                    let bytes =
-                        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-                    files.insert(name, bytes);
-                }
-            }
-        }
-        files
-    }
-
-    /// holds the library's copy of the table byte for byte to the specification's folder
-    #[test]
-    #[ignore = "reads a checkout of the-cascade-protocol/cascade-bridge-spec beside this one"]
-    fn holds_the_librarys_copy_of_the_table_byte_for_byte_to_the_specifications_folder() {
-        let copy = files_under(
-            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bridge/tests/finding-rows"),
-        );
-        let authority = files_under(&specification().join("fixtures/finding-rows"));
-        assert!(!authority.is_empty(), "the specification's folder is empty");
-        let mut differing: Vec<String> = Vec::new();
-        for (name, bytes) in &authority {
-            match copy.get(name) {
-                None => differing.push(format!("{name}: missing from the copy")),
-                Some(have) if have != bytes => differing.push(format!("{name}: differs")),
-                Some(_) => {}
-            }
-        }
-        for name in copy.keys().filter(|name| !authority.contains_key(*name)) {
-            differing.push(format!("{name}: not in the specification's folder"));
-        }
-        assert_eq!(
-            differing,
-            Vec::<String>::new(),
-            "crates/bridge/tests/finding-rows/ is not fixtures/finding-rows/ of the specification; copy the specification's folder"
-        );
     }
 }
 

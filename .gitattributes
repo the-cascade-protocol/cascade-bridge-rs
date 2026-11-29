@@ -2,5 +2,5 @@
 # reads on Linux; the test adapter's crate records digests of its files.
 * text=auto eol=lf
 
-# The specification's rows files are read byte for byte: some hold a CRLF, a lone CR or a BOM.
+# The table's rows files are read byte for byte: some hold a CRLF, a lone CR or a BOM.
 crates/bridge/tests/finding-rows/*.tsv -text
