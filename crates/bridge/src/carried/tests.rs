@@ -337,6 +337,13 @@ DataAbsentReason/valueCode
     }
 
     #[test]
+    fn counts_nothing_of_a_document_that_states_no_type_and_has_none_from_the_schema() {
+        for document in ["[]", "{}", r#"{"onsetString": "x"}"#, "1"] {
+            assert_eq!(counted(ALLERGY_LIST, document), rows(&[]), "{document}");
+        }
+    }
+
+    #[test]
     fn refuses_a_line_it_cannot_read_naming_its_number() {
         for unreadable in [
             "AllergyIntolerance/ code",
