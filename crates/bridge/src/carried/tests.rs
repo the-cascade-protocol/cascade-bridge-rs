@@ -120,7 +120,7 @@ fn counted(list: &str, document: &str) -> Vec<(String, usize, String)> {
 }
 
 /// C-CDA's names and shapes, cut down to what the tests of an XML document hold.
-const XML_SCHEMA: &str = r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+const XML_SCHEMA: &str = r###"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
     xmlns="urn:hl7-org:v3" targetNamespace="urn:hl7-org:v3" elementFormDefault="qualified">
   <xs:element name="section" type="POCD_MT000040.Section"/>
   <xs:complexType name="ANY" abstract="true">
@@ -140,6 +140,7 @@ const XML_SCHEMA: &str = r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchem
     <xs:element name="code" type="CD" minOccurs="0"/>
     <xs:element name="title" type="xs:string" minOccurs="0"/>
     <xs:element name="entry" type="POCD_MT000040.Entry" minOccurs="0" maxOccurs="unbounded"/>
+    <xs:any namespace="##other" processContents="lax" minOccurs="0" maxOccurs="unbounded"/>
   </xs:sequence></xs:complexType>
   <xs:complexType name="POCD_MT000040.Entry"><xs:choice>
     <xs:element name="act" type="POCD_MT000040.Act"/>
@@ -164,7 +165,7 @@ const XML_SCHEMA: &str = r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchem
     <xs:element name="templateId" type="II" minOccurs="0" maxOccurs="unbounded"/>
     <xs:element name="statusCode" type="CD" minOccurs="0"/>
   </xs:sequence><xs:attribute name="moodCode" type="xs:string"/></xs:complexType>
-</xs:schema>"#;
+</xs:schema>"###;
 
 /// Each place of the XML document `XML_SCHEMA` types that the list does not carry.
 fn counted_xml(list: &str, document: &str) -> Vec<(String, usize, String)> {
@@ -705,6 +706,46 @@ PQ/@value
                     &section(r#"<code code="1" codeSystem="2"/><title>Allergies</title>"#)
                 ),
                 rows(&[("CD/@codeSystem", 1, "/section/code/@codeSystem")])
+            );
+        }
+
+        #[test]
+        fn addresses_the_first_of_two_sibling_elements_by_its_position_so_that_it_selects_one_node()
+        {
+            let document = section(
+                r#"<entry typeCode="A"><observation classCode="OBS"><code code="1"/></observation></entry>
+                <entry typeCode="B"><observation classCode="OBS"><code code="2"/></observation></entry>"#,
+            );
+            let section = "/*[local-name()='section' and namespace-uri()='urn:hl7-org:v3']";
+            let entry = "/*[local-name()='entry' and namespace-uri()='urn:hl7-org:v3'][1]";
+            let counted = counted_xml("POCD_MT000040.Section/entry/observation/code\n", &document);
+            let typed: Vec<_> = counted
+                .iter()
+                .filter(|(place, _, _)| place == "POCD_MT000040.Section/entry/@typeCode")
+                .collect();
+            assert_eq!(
+                typed,
+                [&(
+                    "POCD_MT000040.Section/entry/@typeCode".to_owned(),
+                    2,
+                    format!("{section}{entry}/@typeCode")
+                )]
+            );
+        }
+
+        #[test]
+        fn addresses_an_element_in_another_namespace_where_no_prefix_is_bound() {
+            let document = section(r#"<x:thing xmlns:x="urn:example:other"/>"#);
+            let counted = counted_xml("POCD_MT000040.Section/title\n", &document);
+            let other: Vec<_> = counted
+                .iter()
+                .filter(|(place, _, _)| place.ends_with("thing"))
+                .map(|(_, _, first)| first.as_str())
+                .collect();
+            assert_eq!(
+                other,
+                ["/*[local-name()='section' and namespace-uri()='urn:hl7-org:v3']\
+                  /*[local-name()='thing' and namespace-uri()='urn:example:other'][1]"]
             );
         }
 
