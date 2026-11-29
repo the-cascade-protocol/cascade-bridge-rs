@@ -86,23 +86,29 @@ function nodes(ntriples) {
 }
 
 // What the adapter makes of `document` (an object is written as JSON, a string as it is), for the
-// record at `at`, a JSON pointer ("" for a document that is one record):
+// record at `at`: a JSON pointer ("" for a document that is one record), or, for an XML document, the
+// record's XPath as `plain` writes it, or `//` and the end of it where that names one record
+// ("//entry/act/entryRelationship/observation"):
 // - `version`: the facts it wrote; `record`: the record they are a version of; `arrival`: how it
 //   arrived. Each is keyed by term, every value a sorted list; a term not written is undefined.
 // - `absent`: each value the source said was absent and why, as { property: reason }.
 // - `notes`: what it reported, as { place in the record: { note: value } }; a note on no one place,
-//   such as the source schema's, is under "".
+//   such as the source schema's, is under "". In an XML document the whole document is the source
+//   record, so `notes` holds every note of it: a place inside the record at `at` is written relative
+//   to it ("value/@code"), any other from the document element ("/ClinicalDocument/code").
 // - `node(term)`: the node a term of the version points at, such as `node(version["cascade:resultQuantity"])`, in
 //   the shape of `version`; { } where the adapter wrote none, so a test fails on the value it expected. It also
 //   takes a node's id, `node(version["cascade:resultQuantity"][0])`.
 // `envelope` is an IRI against the adapter's crate ("#envelope-resource"); `facts` a path in the adapter.
 export function convert(document, { at = "", envelope, facts } = {}) {
   const { conversion, get, arrivals, placeOf } = run(document, envelope, facts);
-  const arrival = arrivals.find((node) => placeOf(node) === at);
-  if (arrival === undefined) {
-    const places = arrivals.map((node) => JSON.stringify(placeOf(node))).join(", ") || "none";
-    throw new Error(`the adapter made no record of the document at "${at}"; the places it made one at: ${places}`);
+  const here = arrivals.filter((node) => isAt(placeOf(node), at));
+  const places = () => arrivals.map((node) => JSON.stringify(plain(placeOf(node)))).join(", ") || "none";
+  if (here.length === 0) {
+    throw new Error(`the adapter made no record of the document at "${at}"; the places it made one at: ${places()}`);
   }
+  if (here.length > 1) throw new Error(`"${at}" names ${here.length} records; the places: ${places()}`);
+  const arrival = here[0];
   const version = get(arrival["bridge:arrivedAs"][0]);
   const record = get(version["prov:specializationOf"]?.[0]);
   const absent = Object.fromEntries(
@@ -112,7 +118,7 @@ export function convert(document, { at = "", envelope, facts } = {}) {
     ]),
   );
   const node = (term) => get(Array.isArray(term) ? term[0] : term);
-  return { version, record, arrival, absent, notes: notesAt(conversion, at), node };
+  return { version, record, arrival, absent, notes: notesAt(conversion, placeOf(arrival)), node };
 }
 
 // What the adapter reported about the resource at `at` when it made no record of it, such as a vital sign,
@@ -129,10 +135,29 @@ function notesAt(conversion, at) {
   const notes = {};
   for (const row of new TextDecoder().decode(conversion.findingRows).split("\n").slice(1)) {
     const [body, of, place, value] = row.replace(/\r$/, "").split("\t").map((cell) => (cell ? term(cell) : undefined));
-    if (body === undefined || (of ?? "") !== at) continue;
-    (notes[place ?? ""] ??= {})[body] = value;
+    if (body === undefined) continue;
+    if (isXmlPlace(of ?? "") && (at === of || at.startsWith(`${of}/`))) {
+      const whole = plain(place === undefined ? of : `${of}/${place}`);
+      const record = plain(at);
+      const key = whole === record ? "" : whole.startsWith(`${record}/`) ? whole.slice(record.length + 1) : whole;
+      (notes[key] ??= {})[body] = value;
+    } else if ((of ?? "") === at) {
+      (notes[place ?? ""] ??= {})[body] = value;
+    }
   }
   return notes;
+}
+
+const STEP = /\*\[local-name\(\)='([^']*)' and namespace-uri\(\)='([^']*)'\]/g;
+const isXmlPlace = (place) => place.startsWith("/*[local-name()");
+const isAt = (place, at) => place === at || plain(place) === at || (at.startsWith("//") && plain(place).endsWith(at.slice(1)));
+
+// A place the adapter writes as XPath, `/*[local-name()='observation' and namespace-uri()='urn:hl7-org:v3'][1]`,
+// written as a person writes it: `/observation`. A step is numbered only past the first, and a name in the
+// sdtc namespace keeps its prefix. A JSON pointer is returned as it is.
+export function plain(place) {
+  if (!place.includes("local-name()")) return place;
+  return place.replace(STEP, (_, name, uri) => (uri === "urn:hl7-org:sdtc" ? `sdtc:${name}` : name)).replace(/\[1\]/g, "");
 }
 
 function run(document, envelope, facts) {
@@ -155,8 +180,10 @@ function run(document, envelope, facts) {
 }
 
 // A copy of `document` with the place at `path` set to `value`, or removed where `value` is
-// undefined. A path is written as JavaScript writes it: "code.coding[0].display".
+// undefined. A path is written as JavaScript writes it: "code.coding[0].display". A document that is
+// XML text takes an XPath instead, and `value` is the text of an element or an attribute's value.
 export function change(document, path, value) {
+  if (typeof document === "string") return changeXml(document, path, value);
   const copy = structuredClone(document);
   const steps = path.replace(/\[(\d+)\]/g, ".$1").split(".");
   let holder = copy;
@@ -168,6 +195,192 @@ export function change(document, path, value) {
   else if (Array.isArray(holder)) holder.splice(Number(last), 1);
   else delete holder[last];
   return copy;
+}
+
+// XML documents. A test reads and changes the sample document as text: `read` gives what it holds at an XPath
+// (the first place that path selects, or undefined), `readAll` every such place, and `change` a copy with one
+// place set, removed, or made where the document has none, every other byte as it was written. The XPath a
+// test needs: `a/b`, `//` for any depth, `@name`, `*`, and the predicates `[2]`, `[@code]`, `[@code='x']` and
+// `[child/@a='x']`. A name is matched as the document writes it: `sdtc:text` and `@xsi:type` with their prefix,
+// any other without one. `change` sets the text of an element and the value of an attribute, makes the nth
+// repeat of an element (`entryRelationship[3]`, one past the last) and refuses a path that selects several places.
+export const read = (document, path) => readAll(document, path)[0];
+export const readAll = (document, path) => evaluate([parseXml(document)], parsePath(path)).map(valueOf);
+
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const decode = (text) =>
+  text.replace(/&(?:#x([0-9A-Fa-f]+)|#(\d+)|(\w+));/g, (all, hex, decimal, name) =>
+    hex ? String.fromCodePoint(parseInt(hex, 16)) : decimal ? String.fromCodePoint(Number(decimal)) : (ENTITIES[name] ?? all),
+  );
+const escapeText = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const escapeAttribute = (text, quote) => escapeText(text).replaceAll(quote, quote === '"' ? "&quot;" : "&apos;");
+
+const TOKEN =
+  /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<![^>]*>|<\/([^\s>]+)\s*>|<([^\s/>]+)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
+const ATTRIBUTE = /\s+([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+
+// The document as elements with the offsets of their parts in the text, so a change is a splice.
+function parseXml(text) {
+  const document = { name: "", children: [], attributes: [], text };
+  let node = document;
+  for (const token of text.matchAll(TOKEN)) {
+    const [whole, closing, name, attributes, selfClosing] = token;
+    if (closing !== undefined) {
+      if (closing !== node.name) throw new Error(`not well formed: </${closing}> at ${token.index} closes <${node.name}>`);
+      Object.assign(node, { closeStart: token.index, end: token.index + whole.length });
+      node = node.parent;
+    } else if (name !== undefined) {
+      const element = { name, parent: node, children: [], attributes: [], text, start: token.index };
+      element.openEnd = token.index + whole.length;
+      for (const found of attributes.matchAll(ATTRIBUTE)) {
+        const value = found[2] ?? found[3];
+        const end = token.index + 1 + name.length + found.index + found[0].length;
+        const quote = found[2] === undefined ? "'" : '"';
+        element.attributes.push({ name: found[1], value: decode(value), owner: element, quote, start: end - found[0].length, end, from: end - 1 - value.length, to: end - 1 });
+      }
+      node.children.push(element);
+      if (selfClosing) Object.assign(element, { selfClosing: true, end: element.openEnd });
+      else node = element;
+    }
+  }
+  if (node !== document) throw new Error(`not well formed: <${node.name}> is never closed`);
+  return document;
+}
+
+// An element's text is what is inside it, tags and comments left out, entities decoded.
+function valueOf(node) {
+  if (node.quote) return node.value;
+  if (node.selfClosing) return "";
+  return node.text
+    .slice(node.openEnd, node.closeStart)
+    .replace(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g, "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>|<(?:[^>"']|"[^"]*"|'[^']*')*>|([^<]+)/g, (_, cdata, text) => cdata ?? (text ? decode(text) : ""));
+}
+
+function parsePath(path) {
+  const steps = [];
+  let axis = path.startsWith("//") ? "descendant" : "child";
+  let from = path.startsWith("//") ? 2 : path.startsWith("/") ? 1 : 0;
+  for (;;) {
+    let depth = 0;
+    let quote = "";
+    let end = from;
+    for (; end < path.length; end++) {
+      const c = path[end];
+      if (quote) quote = c === quote ? "" : quote;
+      else if (c === '"' || c === "'") quote = c;
+      else if (c === "[") depth++;
+      else if (c === "]") depth--;
+      else if (c === "/" && depth === 0) break;
+    }
+    const raw = path.slice(from, end);
+    const test = raw.split("[")[0];
+    if (!/^(@?[\w.-]+(:[\w.-]+)?|\*|@\*)$/.test(test)) {
+      throw new Error(`the XPath step "${raw}" of "${path}" is not one a test can use: a name, @name, *, // and [predicates]`);
+    }
+    const predicates = [...raw.slice(test.length).matchAll(/\[((?:[^\]'"]|'[^']*'|"[^"]*")*)\]/g)].map(([, p]) => predicate(p, path));
+    steps.push({ axis, test, predicates });
+    if (end >= path.length) return steps;
+    axis = path[end + 1] === "/" ? "descendant" : "child";
+    from = end + (axis === "descendant" ? 2 : 1);
+  }
+}
+
+function predicate(text, path) {
+  if (/^\d+$/.test(text)) return { position: Number(text) };
+  const equals = /^(.+?)\s*=\s*(?:'([^']*)'|"([^"]*)")$/.exec(text);
+  if (equals === null) return { steps: parsePath(text) };
+  return { steps: parsePath(equals[1]), equals: equals[2] ?? equals[3] };
+}
+
+const withDescendants = (node) => [node, ...node.children.flatMap(withDescendants)];
+
+function evaluate(context, steps) {
+  for (const { axis, test, predicates } of steps) {
+    const next = [];
+    for (const origin of axis === "descendant" ? context.flatMap(withDescendants) : context) {
+      const name = test.replace(/^@/, "");
+      let found = test.startsWith("@")
+        ? origin.attributes.filter((a) => name === "*" || a.name === name)
+        : origin.children.filter((c) => name === "*" || c.name === name);
+      for (const { position, steps: inner, equals } of predicates) {
+        if (position !== undefined) found = found.slice(position - 1, position);
+        else {
+          found = found.filter((candidate) => {
+            const reached = evaluate([candidate], inner);
+            return equals === undefined ? reached.length > 0 : reached.some((node) => valueOf(node) === equals);
+          });
+        }
+      }
+      next.push(...found);
+    }
+    context = [...new Set(next)];
+  }
+  return context;
+}
+
+function changeXml(text, path, value) {
+  const document = parseXml(text);
+  const found = evaluate([document], parsePath(path));
+  if (found.length > 1) throw new Error(`${path} selects ${found.length} places in the document; name one`);
+  if (found.length === 1) return edit(text, found[0], value);
+  return value === undefined ? text : make(text, document, path, value);
+}
+
+function edit(text, node, value) {
+  const splice = (from, to, insert) => text.slice(0, from) + insert + text.slice(to);
+  if (node.quote) {
+    if (value === undefined) return splice(node.start, node.end, "");
+    return splice(node.from, node.to, escapeAttribute(value, node.quote));
+  }
+  if (value === undefined) {
+    let from = node.start;
+    while (/[ \t]/.test(text[from - 1] ?? "")) from--;
+    const lineStart = from === 0 || text[from - 1] === "\n";
+    const to = lineStart ? node.end + (text.startsWith("\r\n", node.end) ? 2 : text[node.end] === "\n" ? 1 : 0) : node.end;
+    return splice(lineStart ? from : node.start, to, "");
+  }
+  if (node.selfClosing) return splice(node.openEnd - 2, node.end, `>${escapeText(value)}</${node.name}>`);
+  return splice(node.openEnd, node.closeStart, escapeText(value));
+}
+
+// The places a path needs and the document lacks: each missing step is an element, the last perhaps an attribute.
+function make(text, document, path, value) {
+  const steps = parsePath(path);
+  let parent = document;
+  let made = 0;
+  for (; made < steps.length; made++) {
+    const found = evaluate([parent], [steps[made]]);
+    if (found.length > 1) throw new Error(`${path} selects ${found.length} places in the document; name one`);
+    if (found.length === 0) break;
+    parent = found[0];
+  }
+  const missing = steps.slice(made);
+  const attribute = missing.at(-1).test.startsWith("@") ? missing.pop() : undefined;
+  const cannot = (step, position) => {
+    throw new Error(`${path} selects nothing, and ${step.test}${position ? `[${position}]` : ""} is not a place change can make`);
+  };
+  missing.forEach((step, index) => {
+    const position = step.predicates.find((p) => p.position !== undefined)?.position;
+    const next = index === 0 ? parent.children.filter((child) => child.name === step.test).length + 1 : 1;
+    if (step.predicates.some((p) => p.position === undefined) || step.test === "*" || (position ?? next) !== next) cannot(step, position);
+  });
+  if (attribute && (attribute.test === "@*" || attribute.predicates.length || parent.openEnd === undefined)) cannot(attribute);
+  const named = attribute && ` ${attribute.test.slice(1)}="${escapeAttribute(value, '"')}"`;
+  if (missing.length > 0) return insert(text, parent, build(missing, named, attribute ? undefined : escapeText(value)));
+  let at = parent.selfClosing ? parent.openEnd - 2 : parent.openEnd - 1;
+  while (parent.selfClosing && /\s/.test(text[at - 1])) at--;
+  return text.slice(0, at) + named + text.slice(at);
+}
+
+function build([{ test }, ...rest], attribute, content) {
+  if (rest.length > 0) return `<${test}>${build(rest, attribute, content)}</${test}>`;
+  return `<${test}${attribute ?? ""}>${content ?? ""}</${test}>`;
+}
+
+function insert(text, parent, fragment) {
+  if (parent.selfClosing) return text.slice(0, parent.openEnd - 2) + `>${fragment}</${parent.name}>` + text.slice(parent.end);
+  return text.slice(0, parent.closeStart) + fragment + text.slice(parent.closeStart);
 }
 
 // The adapter's folder: the nearest one at or above `start` that holds the crate's metadata file, so a test
