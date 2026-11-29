@@ -34,7 +34,7 @@ mod vocabulary;
 mod xpath;
 
 pub use budget::{Budgets, Counted};
-pub use carried::{CoverageList, CoverageRow};
+pub use carried::{CoverageList, CoverageRow, NotCarried};
 pub use error::{Error, ErrorKind, Map, Result};
 pub use library::{
     describe, load, load_skipping, test, Conversion, ConvertOptions, Description, Document,

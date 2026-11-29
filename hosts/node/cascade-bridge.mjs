@@ -14,12 +14,13 @@ import { Adapter, describe, Survey, test } from "../../package/dist/node.js";
 import { at, complete, fileIri, Folder, iriOf, KINDS, METADATA, reason, Refusal } from "./host.mjs";
 
 const USAGE = `usage: cascade-bridge test <adapter-dir> [--vocabularies <directory>] [--earl <out.ttl>] [--datasets] [--owed]
-       cascade-bridge convert <adapter-dir> <document> [--envelope <iri>] [--facts <file>] [--vocabularies <directory>] [--out <file>] [--findings <file>] [--finding-rows <file>] [--format turtle|ntriples] [--owed]
+       cascade-bridge convert <adapter-dir> <document> [--envelope <iri>] [--facts <file>] [--vocabularies <directory>] [--out <file>] [--findings <file>] [--finding-rows <file>] [--not-carried <file>] [--format turtle|ntriples] [--owed]
        cascade-bridge survey <adapter-dir> <folder> [--envelope <iri>] [--tsv <file>] [--kind <kind>] [--under <path>]
        cascade-bridge coverage <adapter-dir>
        cascade-bridge library <calls file> <results directory>
 
 --finding-rows writes the findings --findings writes as the rows a conversion test names as its expected findings: one sorted line each, the count column only where a finding carries a count.
+--not-carried writes as TSV each place of the document the adapter's list of carried fields does not carry, with how many nodes stand there and the address of the first: ?place, ?count, ?first. An adapter with no list, or one that reads XML, gives the header alone.
 --owed lists each occurrence of a path the accounting says is carried, or whose gap the adapter reports, that a conversion owes and neither writes nor reports, one per line: after test's entries, every one an entry failed for; in place of convert's graph, the document's.
 survey converts nothing: it lifts each file directly in <folder> and reads each path of its records against the adapter's accounting, then prints the paths no entry covers, the paths whose entry says no Cascade term carries them, and the paths whose entry says they are left out on purpose, ranked by the documents that hold each, and lists each file it could not read. A path is a place: one written in a bare record and in an envelope's content member is one row, saying the forms it was written in. --tsv writes every place it saw to <file>, the forms as its last column; --kind keeps one record kind; --under keeps a place and the places below it; --envelope reads every document in that envelope. It exits 0 once the adapter was read, and 2 where it was not, an empty folder included.
 coverage converts nothing and reads no document: it prints as TSV what the adapter's list of carried fields does not cover of its source schema, ?list being not-carried (a field of a type the list names that no line carries, one row for a field with fields of its own), type-not-named (a type a node can state that the list has no line of) or not-in-schema (a line the schema does not define).`;
@@ -74,6 +75,7 @@ function parse(argv) {
       else if (flag === "--out") parsed.out = next();
       else if (flag === "--findings") parsed.findings = next();
       else if (flag === "--finding-rows") parsed.findingRows = next();
+      else if (flag === "--not-carried") parsed.notCarried = next();
       else if (flag === "--owed") parsed.owed = true;
       else if (flag === "--format") {
         parsed.format = next();
@@ -367,6 +369,7 @@ function runConvert(parsed) {
         findings: asksForFindings,
         census: asksForFindings,
         findingRows: parsed.findingRows !== undefined,
+        notCarried: parsed.notCarried !== undefined,
         findingsRelativeTo: parsed.findings === undefined ? undefined : iriOfWritten(parsed.findings),
       },
     );
@@ -398,6 +401,11 @@ function runConvert(parsed) {
         writeFileSync(parsed.findingRows, conversion.findingRows ?? new Uint8Array()),
       );
       process.stderr.write(`Rows     ${parsed.findingRows}\n`);
+    }
+    if (parsed.notCarried !== undefined) {
+      const rows = (conversion.notCarried ?? []).map((row) => `${row.place}\t${row.count}\t${row.first}\n`);
+      at(parsed.notCarried, () => writeFileSync(parsed.notCarried, `?place\t?count\t?first\n${rows.join("")}`));
+      process.stderr.write(`Not carried ${parsed.notCarried}\n`);
     }
     if (parsed.out !== undefined) {
       at(parsed.out, () => writeFileSync(parsed.out, conversion.graph));
