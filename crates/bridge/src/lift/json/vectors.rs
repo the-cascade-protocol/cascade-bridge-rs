@@ -1,6 +1,5 @@
-// tests/lift/ is a copy of fixtures/lift/ in the-cascade-protocol/cascade-bridge-spec, the authority.
 use super::{lift, lifted};
-use crate::fixtures::{fixture, fixture_names};
+use crate::fixtures::{specification, specification_names};
 use crate::lift::{Admission, Lift, Reading};
 use crate::rdf::canonical_lines;
 use oxrdf::Quad;
@@ -22,10 +21,10 @@ const SKELETON_VECTORS: [(&str, &str, &str); 3] = [
     ),
 ];
 
-const VECTORS: &str = "tests/lift";
+const VECTORS: &str = "fixtures/lift";
 
 fn vector(name: &str, extension: &str) -> Vec<u8> {
-    fixture(&format!("{VECTORS}/{name}.{extension}"))
+    specification(&format!("{VECTORS}/{name}.{extension}"))
 }
 
 fn text(name: &str) -> String {
@@ -78,8 +77,9 @@ mod tests {
             use super::*;
 
             #[test]
+            #[ignore = "reads a checkout of the-cascade-protocol/cascade-bridge-spec beside this one"]
             fn reproduces_every_json_lift_vector_of_the_specification() {
-                let names: Vec<String> = fixture_names(VECTORS)
+                let names: Vec<String> = specification_names(VECTORS)
                     .into_iter()
                     .filter_map(|name| name.strip_suffix(".json").map(str::to_owned))
                     .filter(|name| !SKELETON_VECTORS.iter().any(|(_, files, _)| files == name))
@@ -99,6 +99,7 @@ mod tests {
             }
 
             #[test]
+            #[ignore = "reads a checkout of the-cascade-protocol/cascade-bridge-spec beside this one"]
             fn reproduces_every_json_skeleton_vector_of_the_specification() {
                 for (name, files, path) in SKELETON_VECTORS {
                     assert_eq!(

@@ -1,8 +1,6 @@
-// tests/naming/ is a copy of tests/vectors/naming/ in the-cascade-protocol/cascade-vocabulary and
-// tests/versioning/ of fixtures/versioning/ in the-cascade-protocol/cascade-bridge-spec, the authorities.
 use super::{normalised_base_url, versioned};
 use crate::error::ErrorKind;
-use crate::fixtures::fixture;
+use crate::fixtures::{specification, vocabulary};
 use crate::load::{as_subject, list, objects, one, subjects, term_value, turtle, values};
 use crate::rdf::canonical_lines;
 use crate::terms::{
@@ -18,21 +16,24 @@ use oxrdf::{Graph, NamedOrBlankNode, Quad};
 use oxrdfio::{RdfFormat, RdfParser};
 use std::collections::BTreeSet;
 
-/// Stands for the crate's directory, so a manifest's relative IRI names a fixture.
+/// Stands for the root of the checkout a manifest is read from, so its relative IRI names a file of it.
 const HERE: &str = "file:///";
 
-fn manifest(directory: &str) -> Graph {
+/// Reads a file of the checkout that holds the vectors.
+type Read = fn(&str) -> Vec<u8>;
+
+const NAMING: &str = "tests/vectors/naming";
+const VERSIONING: &str = "fixtures/versioning";
+
+fn manifest(read: Read, directory: &str) -> Graph {
     let iri = format!("{HERE}{directory}/manifest.ttl");
-    turtle(&fixture(&format!("{directory}/manifest.ttl")), &iri)
+    turtle(&read(&format!("{directory}/manifest.ttl")), &iri)
         .expect("the manifest")
         .0
 }
 
-fn file(iri: &str) -> Vec<u8> {
-    fixture(
-        iri.strip_prefix(HERE)
-            .expect("a fixture beside the manifest"),
-    )
+fn file(read: Read, iri: &str) -> Vec<u8> {
+    read(iri.strip_prefix(HERE).expect("a file beside the manifest"))
 }
 
 fn node(graph: &Graph, entry: &NamedOrBlankNode, predicate: &str) -> NamedOrBlankNode {
@@ -194,8 +195,9 @@ mod tests {
             use super::*;
 
             #[test]
+            #[ignore = "reads a checkout of the-cascade-protocol/cascade-vocabulary beside this one"]
             fn computes_every_naming_vector_that_names_a_query_with_that_query_run_by_oxigraph() {
-                let graph = manifest("tests/naming");
+                let graph = manifest(vocabulary, NAMING);
                 let listed = entries(&graph, BRIDGE_NAMING_TEST);
                 let (mut run, mut skipped) = (0, 0);
                 for entry in listed.iter() {
@@ -225,7 +227,7 @@ mod tests {
                     )
                     .expect("a name");
                     assert_eq!(
-                        names(&file(&query), &inputs),
+                        names(&file(vocabulary, &query), &inputs),
                         expected,
                         "{}",
                         named(&graph, entry)
@@ -237,8 +239,9 @@ mod tests {
             }
 
             #[test]
+            #[ignore = "reads a checkout of the-cascade-protocol/cascade-vocabulary beside this one"]
             fn normalises_every_base_url_vector() {
-                let graph = manifest("tests/naming");
+                let graph = manifest(vocabulary, NAMING);
                 for entry in entries(&graph, BRIDGE_BASE_URL_NORMALISATION_TEST) {
                     let given = only(
                         &graph,
@@ -260,9 +263,10 @@ mod tests {
             }
 
             #[test]
+            #[ignore = "reads a checkout of the-cascade-protocol/cascade-vocabulary beside this one"]
             fn refuses_a_base_url_with_a_facts_sentence_that_never_echoes_the_url_or_its_secret_parts(
             ) {
-                let graph = manifest("tests/naming");
+                let graph = manifest(vocabulary, NAMING);
                 let refusals = entries(&graph, BRIDGE_BASE_URL_REFUSAL_TEST);
                 assert!(!refusals.is_empty(), "the manifest lists no refusal");
                 for entry in refusals {
@@ -283,16 +287,20 @@ mod tests {
             }
 
             #[test]
+            #[ignore = "reads a checkout of the-cascade-protocol/cascade-bridge-spec beside this one"]
             fn reduces_every_versioning_vector_to_its_expected_graph_and_to_its_expected_version_names_and_content(
             ) {
-                let graph = manifest("tests/versioning");
+                let graph = manifest(specification, VERSIONING);
                 for entry in entries(&graph, BRIDGE_VERSIONING_TEST) {
                     let name = named(&graph, &entry);
                     let input = only(&graph, &node(&graph, &entry, MF_ACTION), BRIDGE_INPUT);
                     let result = node(&graph, &entry, MF_RESULT);
-                    let produced = versioned(ntriples(&file(&input))).expect(&name);
+                    let produced = versioned(ntriples(&file(specification, &input))).expect(&name);
 
-                    let expected = ntriples(&file(&only(&graph, &result, BRIDGE_EXPECTED_GRAPH)));
+                    let expected = ntriples(&file(
+                        specification,
+                        &only(&graph, &result, BRIDGE_EXPECTED_GRAPH),
+                    ));
                     assert_eq!(lines(&produced.graph), lines(&expected), "{name}");
 
                     let expected_versions: Vec<(String, String)> =
@@ -301,8 +309,10 @@ mod tests {
                             .iter()
                             .filter_map(as_subject)
                             .map(|version| {
-                                let content =
-                                    file(&only(&graph, &version, BRIDGE_CANONICAL_CONTENT));
+                                let content = file(
+                                    specification,
+                                    &only(&graph, &version, BRIDGE_CANONICAL_CONTENT),
+                                );
                                 (
                                     only(&graph, &version, BRIDGE_EXPECTED_NAME),
                                     String::from_utf8(content).expect("UTF-8"),

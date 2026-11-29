@@ -68,7 +68,7 @@ jobs:
           tool: cargo-nextest@0.9.149
       - run: cargo nextest run --locked --profile ci
         working-directory: ${{ github.event.repository.name }}
-      - run: cargo nextest run --locked --profile ci-hosts -p cascade-bridge-cli --test node_host --test specification_vector --run-ignored all
+      - run: cargo nextest run --locked --profile ci-hosts --run-ignored ignored-only -E 'not test(keeps_the_derived_integer_type_a_mapping_gave_a_literal)'
         if: ${{ !cancelled() }}
         working-directory: ${{ github.event.repository.name }}
       - run: node --test package/tests/

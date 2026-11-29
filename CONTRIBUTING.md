@@ -45,8 +45,8 @@ node --test package/tests/
 `cargo fmt --all` fixes formatting. `sh package/build.sh` builds the WebAssembly package into `package/dist`, which the
 `node_host` test and the Node tests load; `cargo test` never builds or installs anything, so build first.
 `sh package/build.sh --fast` skips the slow optimisation, and is what the `compatibility` check uses. The
-specification's vector, `specification_vector.rs`, also runs with `--include-ignored` where the specification is
-checked out beside this repository.
+tests that read the specification's or the vocabulary's files (`specification_vector.rs`, the lift, naming and
+versioning vectors) also run with `--include-ignored` where those are checked out beside this repository.
 
 ## What a pull request must pass
 

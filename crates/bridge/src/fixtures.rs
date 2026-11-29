@@ -12,12 +12,49 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub(crate) fn fixture(path: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
-    fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    read_in(Path::new(env!("CARGO_MANIFEST_DIR")), path)
 }
 
 pub(crate) fn fixture_names(directory: &str) -> Vec<String> {
-    fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join(directory))
+    names_in(Path::new(env!("CARGO_MANIFEST_DIR")), directory)
+}
+
+/// A file of the specification's checkout, beside this one or wherever
+/// `CASCADE_BRIDGE_SPEC` names it.
+pub(crate) fn specification(path: &str) -> Vec<u8> {
+    read_in(
+        &checkout("cascade-bridge-spec", "CASCADE_BRIDGE_SPEC"),
+        path,
+    )
+}
+
+pub(crate) fn specification_names(directory: &str) -> Vec<String> {
+    let root = checkout("cascade-bridge-spec", "CASCADE_BRIDGE_SPEC");
+    names_in(&root, directory)
+}
+
+/// A file of the vocabulary's checkout, beside this one or wherever
+/// `CASCADE_VOCABULARY` names it.
+pub(crate) fn vocabulary(path: &str) -> Vec<u8> {
+    read_in(&checkout("cascade-vocabulary", "CASCADE_VOCABULARY"), path)
+}
+
+fn checkout(repository: &str, variable: &str) -> PathBuf {
+    match std::env::var_os(variable) {
+        Some(named) => PathBuf::from(named),
+        None => Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .join(repository),
+    }
+}
+
+fn read_in(root: &Path, path: &str) -> Vec<u8> {
+    let path = root.join(path);
+    fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+fn names_in(root: &Path, directory: &str) -> Vec<String> {
+    fs::read_dir(root.join(directory))
         .expect("the fixtures")
         .map(|entry| {
             entry
