@@ -86,7 +86,7 @@ fn supplied(facts: Option<Supplied<'_>>, document: &str) -> Result<Vec<Quad>> {
     Ok(supplied)
 }
 
-/// Each arrival's `pav:lastUpdateOn` in the text of the record's dataset a store canonicalised it from.
+/// Each arrival's `pav:lastUpdateOn` in the text of the record's own statements a store canonicalised it from.
 fn last_updates_as_the_source_wrote(
     graph: &mut [Quad],
     arrivals: &HashSet<NamedOrBlankNode>,
@@ -106,7 +106,7 @@ fn last_updates_as_the_source_wrote(
         return Ok(());
     }
     let mut written: HashMap<String, String> = HashMap::new();
-    for quad in source.quads() {
+    for quad in source.own_quads() {
         if let Term::Literal(literal) = quad?.object {
             if literal.datatype() != xsd::STRING {
                 continue;
