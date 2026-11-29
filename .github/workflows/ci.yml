@@ -91,6 +91,15 @@ jobs:
           done
           exit "$failed"
         working-directory: ${{ github.event.repository.name }}
+      - name: each adapter's small tests, on the small-tests.mjs this commit ships
+        if: ${{ !cancelled() }}
+        run: |
+          failed=0
+          for adapter in ccda fhir-r4; do
+            (cd "../cascade-bridge-adapter-$adapter" && node --test) || failed=1
+          done
+          exit "$failed"
+        working-directory: ${{ github.event.repository.name }}
       - name: the report the tests page reads
         if: ${{ !cancelled() }}
         run: |
