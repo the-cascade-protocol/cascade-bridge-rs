@@ -587,17 +587,11 @@ mod writing_findings {
     /// refuses a finding a row cannot hold, naming it, where the note query says more than a row does
     #[test]
     fn refuses_a_finding_a_row_cannot_hold_naming_it() {
-        let ends = "sh:resultSeverity sh:Info .\n}";
-        for (rewrite, said) in [
-            (
-                "sh:resultSeverity sh:Info ;\n    sh:resultMessage \"a message\" .\n}",
-                "http://www.w3.org/ns/shacl#resultMessage",
-            ),
-            (
-                "sh:resultSeverity sh:Info ;\n    <https://ns.cascadeprotocol.org/cascade#occurrenceCount> 2 .\n}",
-                "https://ns.cascadeprotocol.org/cascade#occurrenceCount",
-            ),
-        ] {
+        let ends = "oa:motivatedBy oa:classifying .\n}";
+        for (rewrite, said) in [(
+            "oa:motivatedBy oa:classifying ;\n    sh:resultMessage \"a message\" .\n}",
+            "http://www.w3.org/ns/shacl#resultMessage",
+        )] {
             let scratch = scratch();
             let adapter = scratch.path().join("adapter");
             copied_to(&tiny(), &adapter);

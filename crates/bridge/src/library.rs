@@ -428,7 +428,6 @@ impl Loaded {
             skipped: self.prepared.skipped.clone(),
             prefixes: self.prepared.prefixes.clone(),
             findings_prefixes: self.prepared.findings_prefixes.clone(),
-            gap_severities: self.prepared.gap_severities.clone(),
             quads: run.quads,
             findings,
             not_carried: None,
@@ -464,8 +463,6 @@ pub struct Conversion {
     pub skipped: Vec<Skip>,
     prefixes: Vec<(String, String)>,
     findings_prefixes: Vec<(String, String)>,
-    /// By gap concept IRI: the severity a finding of the concept is declared at.
-    gap_severities: std::collections::HashMap<String, String>,
     quads: Vec<Quad>,
     findings: Option<Vec<Quad>>,
     not_carried: Option<Vec<NotCarried>>,
@@ -505,8 +502,7 @@ impl Conversion {
         let Some(findings) = &self.findings else {
             return Ok(None);
         };
-        let rows = finding_rows::rows_of(&finding_rows::read(findings), &self.gap_severities)
-            .map_err(Error::bridge)?;
+        let rows = finding_rows::rows_of(&finding_rows::read(findings)).map_err(Error::bridge)?;
         Ok(Some(finding_rows::write(&rows).into_bytes()))
     }
 

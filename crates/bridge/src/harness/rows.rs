@@ -22,7 +22,7 @@ struct Case {
 }
 
 /// What the note query ends with, where a rewrite adds to the finding it constructs.
-const NOTE_FINDING_ENDS: &str = "sh:resultSeverity sh:Info .\n}";
+const NOTE_FINDING_ENDS: &str = "oa:motivatedBy oa:classifying .\n}";
 
 impl Case {
     fn of(input: &'static str, graph: &'static str) -> Self {
@@ -42,7 +42,7 @@ impl Case {
     fn the_note_finding_also(mut self, more: &str) -> Self {
         self.note_query.push((
             NOTE_FINDING_ENDS,
-            format!("sh:resultSeverity sh:Info ;\n    {more} .\n}}"),
+            format!("oa:motivatedBy oa:classifying ;\n    {more} .\n}}"),
         ));
         self
     }

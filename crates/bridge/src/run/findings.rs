@@ -107,14 +107,12 @@ const ALSO_NAMED: &str = "[
 /// node, which it mints once per solution.
 const BOTH: &str = "_:note ;
     oa:hasBody ex:noteHasNoTerm ;
-    oa:motivatedBy oa:classifying ;
-    sh:resultSeverity sh:Info .
+    oa:motivatedBy oa:classifying .
 
   [] a oa:Annotation ;
     oa:hasTarget _:note ;
     oa:hasBody ex:noteIsNotATitle ;
-    oa:motivatedBy oa:classifying ;
-    sh:resultSeverity sh:Info .
+    oa:motivatedBy oa:classifying .
 
   _:note
     oa:hasSource bridge:thisRecord ;
@@ -161,7 +159,6 @@ const WARNING_ON_THE_CONCEPT: (&str, &str) = (
     "ex:noteHasNoTerm <http://www.w3.org/ns/shacl#resultSeverity> \
      <http://www.w3.org/ns/shacl#Warning> .\n\nex:noteHasNoTerm a skos:Concept ;",
 );
-const NO_SEVERITY_IN_THE_TEMPLATE: (&str, &str) = (" ;\n    sh:resultSeverity sh:Info", "");
 
 mod tests {
     use super::*;
@@ -274,8 +271,8 @@ mod tests {
                     &rewritten(&[
                         (TARGET, ALSO_NAMED),
                         (
-                            "sh:resultSeverity sh:Info .\n}",
-                            "sh:resultSeverity sh:Info .\n\n  _:sel a oa:XPathSelector ; rdf:value \"note\" .\n}",
+                            "oa:motivatedBy oa:classifying .\n}",
+                            "oa:motivatedBy oa:classifying .\n\n  _:sel a oa:XPathSelector ; rdf:value \"note\" .\n}",
                         ),
                     ]),
                     "two.xml",
@@ -297,7 +294,7 @@ mod tests {
             #[test]
             fn gives_two_annotations_the_query_pointed_at_one_target_a_record_selector_each() {
                 let one_annotation = format!(
-                    "{TARGET} ;\n    oa:hasBody ex:noteHasNoTerm ;\n    oa:motivatedBy oa:classifying ;\n    sh:resultSeverity sh:Info ."
+                    "{TARGET} ;\n    oa:hasBody ex:noteHasNoTerm ;\n    oa:motivatedBy oa:classifying ."
                 );
                 let findings = findings_through(&rewritten(&[(&one_annotation, BOTH)]), "two.xml");
                 assert_eq!(
@@ -396,10 +393,8 @@ mod tests {
             /// takes the concept's severity where the query's template wrote none
             #[test]
             fn takes_the_concept_s_severity_where_the_query_s_template_wrote_none() {
-                let findings = findings_through(
-                    &severities(&[WARNING_ON_THE_CONCEPT], &[NO_SEVERITY_IN_THE_TEMPLATE]),
-                    "two.xml",
-                );
+                let findings =
+                    findings_through(&severities(&[WARNING_ON_THE_CONCEPT], &[]), "two.xml");
                 assert_eq!(
                     severity_of(&findings, NOTE_HAS_NO_TERM),
                     severity("Warning")
@@ -409,8 +404,7 @@ mod tests {
             /// takes sh info where neither the query's template nor the concept says
             #[test]
             fn takes_sh_info_where_neither_the_query_s_template_nor_the_concept_says() {
-                let findings =
-                    findings_through(&severities(&[], &[NO_SEVERITY_IN_THE_TEMPLATE]), "two.xml");
+                let findings = findings_through(&severities(&[], &[]), "two.xml");
                 assert_eq!(severity_of(&findings, NOTE_HAS_NO_TERM), severity("Info"));
             }
 
@@ -419,13 +413,10 @@ mod tests {
                 let findings = findings_through(
                     &severities(
                         &[WARNING_ON_THE_CONCEPT],
-                        &[
-                            NO_SEVERITY_IN_THE_TEMPLATE,
-                            (
-                                "oa:hasBody ex:noteHasNoTerm",
-                                "oa:hasBody ex:noteIsNotATitle",
-                            ),
-                        ],
+                        &[(
+                            "oa:hasBody ex:noteHasNoTerm",
+                            "oa:hasBody ex:noteIsNotATitle",
+                        )],
                     ),
                     "two.xml",
                 );
@@ -440,10 +431,7 @@ mod tests {
                 let findings = findings_through(
                     &severities(
                         &[WARNING_ON_THE_CONCEPT],
-                        &[
-                            NO_SEVERITY_IN_THE_TEMPLATE,
-                            ("    oa:hasBody ex:noteHasNoTerm ;\n", ""),
-                        ],
+                        &[("    oa:hasBody ex:noteHasNoTerm ;\n", "")],
                     ),
                     "two.xml",
                 );
@@ -453,8 +441,16 @@ mod tests {
             /// takes the concept's severity over one the query's template wrote
             #[test]
             fn takes_the_concept_s_severity_over_one_the_query_s_template_wrote() {
-                let findings =
-                    findings_through(&severities(&[WARNING_ON_THE_CONCEPT], &[]), "two.xml");
+                let findings = findings_through(
+                    &severities(
+                        &[WARNING_ON_THE_CONCEPT],
+                        &[(
+                            "oa:motivatedBy oa:classifying .\n}",
+                            "oa:motivatedBy oa:classifying ;\n    sh:resultSeverity sh:Info .\n}",
+                        )],
+                    ),
+                    "two.xml",
+                );
                 assert_eq!(
                     severity_of(&findings, NOTE_HAS_NO_TERM),
                     severity("Warning")
@@ -471,10 +467,7 @@ mod tests {
                     let findings = findings_through(
                         &severities(
                             &[WARNING_ON_THE_CONCEPT],
-                            &[
-                                NO_SEVERITY_IN_THE_TEMPLATE,
-                                ("oa:hasBody ex:noteHasNoTerm ;", bodies),
-                            ],
+                            &[("oa:hasBody ex:noteHasNoTerm ;", bodies)],
                         ),
                         "two.xml",
                     );
