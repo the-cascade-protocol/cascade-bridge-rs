@@ -16,5 +16,5 @@ hl7-examples/
   Association and the examples' CC0 cannot license them. CC0-1.0.
 
 conformance/
-  fixtures/in/ of the C-CDA Bridge Adapter, unchanged, and checked
-  against it by CI. Apache-2.0.
+  immunizations-section.xml, from fixtures/in/ of the C-CDA Bridge Adapter,
+  as it was when copied; the adapter no longer holds it. Apache-2.0.
