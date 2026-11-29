@@ -59,10 +59,6 @@ impl Shared {
         }
     }
 
-    pub(crate) fn quads(&self) -> &[Quad] {
-        &self.quads
-    }
-
     fn layer(&self) -> Rc<Layer> {
         Rc::clone(self.layer.get_or_init(|| Rc::new(Layer::of(&self.quads))))
     }
@@ -109,26 +105,17 @@ impl<'a> Dataset<'a> {
         Ok(self.own)
     }
 
-    /// Every quad of the dataset, the record's own first.
-    pub(crate) fn quads(&self) -> impl Iterator<Item = Result<Quad>> + '_ {
-        let shared = self
-            .shared
-            .filter(|_| self.unfilled.get().is_none())
-            .map(Shared::quads)
-            .unwrap_or_default();
-        self.own
-            .iter()
-            .map(|quad| Ok(quad?))
-            .chain(shared.iter().cloned().map(Ok))
+    pub(crate) fn own_quads(&self) -> Box<dyn Iterator<Item = Result<Quad>> + '_> {
+        match self.unfilled.get() {
+            Some(own) => Box::new(own.iter().cloned().map(Ok)),
+            None => Box::new(self.own.iter().map(|quad| Ok(quad?))),
+        }
     }
 
     pub(crate) fn tree(&self, watch: &Watch) -> Result<&Tree> {
         if self.tree.get().is_none() {
             let shared = self.shared.map(Shared::layer);
-            let tree = match self.unfilled.get() {
-                Some(own) => Tree::over(shared, own.iter().cloned().map(Ok), watch.clone()),
-                None => Tree::over(shared, self.own.iter().map(|quad| Ok(quad?)), watch.clone()),
-            };
+            let tree = Tree::over(shared, self.own_quads(), watch.clone());
             let _ = self.tree.set(tree?);
         }
         Ok(self.tree.get().expect("the tree was just set"))
