@@ -1,11 +1,16 @@
 use crate::json::{Node, Value};
 use std::collections::HashMap;
 
-/// Each type of a JSON Schema, by its key under `definitions`, read for its members and their
-/// types without validating anything.
-pub(crate) struct JsonTypes {
+/// Each type of a source schema by its name, read for its members and their types without
+/// validating anything: of a JSON Schema, each key under `definitions`.
+pub(crate) struct SchemaTypes {
     root: Defined,
     types: HashMap<String, Defined>,
+    /// By type, each type derived from it.
+    derived: HashMap<String, Vec<String>>,
+    /// Whether the schema fixes the ids nodes state (a JSON Schema's `const`); an XML Schema
+    /// does not.
+    pub(crate) ids_in_schema: bool,
 }
 
 #[derive(Default)]
@@ -16,6 +21,8 @@ pub(crate) struct Defined {
     fixed: Vec<(String, String)>,
     /// The `definitions` keys a `oneOf` chooses between.
     branches: Vec<String>,
+    /// The type an XML Schema type is derived from.
+    pub(crate) base: Option<String>,
 }
 
 fn member<'a>(node: &'a Node, name: &str) -> Option<&'a Node> {
@@ -75,7 +82,34 @@ fn defined(schema: &Node) -> Defined {
     type_of
 }
 
-impl JsonTypes {
+impl SchemaTypes {
+    /// Types with no root and nothing fixed or chosen between, each perhaps derived from another:
+    /// an XML Schema's.
+    pub(crate) fn named(types: HashMap<String, Defined>) -> Self {
+        let mut derived: HashMap<String, Vec<String>> = HashMap::new();
+        for (key, defined) in &types {
+            let mut base = defined.base.as_deref();
+            let mut seen = Vec::new();
+            while let Some(named) = base.filter(|named| !seen.contains(named)) {
+                seen.push(named);
+                derived
+                    .entry(named.to_owned())
+                    .or_default()
+                    .push(key.clone());
+                base = types.get(named).and_then(|defined| defined.base.as_deref());
+            }
+        }
+        for keys in derived.values_mut() {
+            keys.sort_unstable();
+        }
+        Self {
+            root: Defined::default(),
+            types,
+            derived,
+            ids_in_schema: false,
+        }
+    }
+
     /// The schema document named by `iri`, whose fragment, where it has one, names the root.
     pub(crate) fn of(iri: &str, document: &Node) -> Self {
         let mut types = HashMap::new();
@@ -92,7 +126,12 @@ impl JsonTypes {
             },
             None => defined(document),
         };
-        Self { root, types }
+        Self {
+            root,
+            types,
+            derived: HashMap::new(),
+            ids_in_schema: true,
+        }
     }
 
     pub(crate) fn get(&self, key: &str) -> Option<&Defined> {
@@ -103,6 +142,11 @@ impl JsonTypes {
         self.types
             .iter()
             .map(|(key, defined)| (key.as_str(), defined))
+    }
+
+    /// Each type derived from `of`, directly or through others.
+    pub(crate) fn derived_from(&self, of: &str) -> &[String] {
+        self.derived.get(of).map_or(&[], Vec::as_slice)
     }
 
     /// The type of the member `name` of a node of type `of`.

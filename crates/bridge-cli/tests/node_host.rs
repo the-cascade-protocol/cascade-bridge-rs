@@ -5,10 +5,12 @@ mod common;
 use cascade_bridge::oxrdf::Quad;
 use cascade_bridge::oxrdfio::RdfFormat;
 use common::{
-    a_folder_of_three_documents, an_adapter_with_a_list, canonical, canonical_lines, copied_to,
-    map_of, names, outcomes, owing_a_title, read_at_its_own_iri, results, scratch, tiny,
-    tiny_without_accounting, vocabularies, A_DOCUMENT_THE_LIST_LEAVES_SOME_OF, BASE,
-    COVERAGE_OF_AN_ADAPTER_WITH_A_LIST, MAX_LENGTH, NOT_CARRIED_OF_A_DOCUMENT,
+    a_folder_of_three_documents, an_adapter_with_a_list, an_xml_adapter_with_a_list, canonical,
+    canonical_lines, copied_to, map_of, names, outcomes, owing_a_title, read_at_its_own_iri,
+    results, scratch, tiny, tiny_without_accounting, vocabularies,
+    AN_XML_DOCUMENT_THE_LIST_LEAVES_SOME_OF, A_DOCUMENT_THE_LIST_LEAVES_SOME_OF, BASE,
+    COVERAGE_OF_AN_ADAPTER_WITH_A_LIST, COVERAGE_OF_AN_XML_ADAPTER_WITH_A_LIST, MAX_LENGTH,
+    NOT_CARRIED_OF_AN_XML_DOCUMENT, NOT_CARRIED_OF_A_DOCUMENT,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -610,21 +612,29 @@ mod running_the_commands_on_node {
 
         #[test]
         fn prints_what_the_list_does_not_cover_as_the_native_command_does() {
-            let adapter = scratch();
-            an_adapter_with_a_list(adapter.path());
-            let adapter = adapter.path().to_string_lossy().into_owned();
-            for run in [native, node] {
-                let output = run(&["coverage", &adapter]);
-                assert_eq!(
-                    output.status.code(),
-                    Some(0),
-                    "{}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
-                assert_eq!(
-                    String::from_utf8_lossy(&output.stdout),
-                    COVERAGE_OF_AN_ADAPTER_WITH_A_LIST
-                );
+            for (written, expected) in [
+                (
+                    an_adapter_with_a_list as fn(&Path),
+                    COVERAGE_OF_AN_ADAPTER_WITH_A_LIST,
+                ),
+                (
+                    an_xml_adapter_with_a_list,
+                    COVERAGE_OF_AN_XML_ADAPTER_WITH_A_LIST,
+                ),
+            ] {
+                let adapter = scratch();
+                written(adapter.path());
+                let adapter = adapter.path().to_string_lossy().into_owned();
+                for run in [native, node] {
+                    let output = run(&["coverage", &adapter]);
+                    assert_eq!(
+                        output.status.code(),
+                        Some(0),
+                        "{}",
+                        String::from_utf8_lossy(&output.stderr)
+                    );
+                    assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+                }
             }
         }
     }
@@ -636,33 +646,48 @@ mod running_the_commands_on_node {
         #[test]
         fn writes_what_the_list_does_not_carry_with_convert_not_carried_as_the_native_command_does()
         {
-            let adapter = scratch();
-            an_adapter_with_a_list(adapter.path());
-            let out = scratch();
-            let document = out.path().join("allergy.json");
-            std::fs::write(&document, A_DOCUMENT_THE_LIST_LEAVES_SOME_OF).expect("the document");
-            let adapter = adapter.path().to_string_lossy().into_owned();
-            let document = document.to_string_lossy().into_owned();
-            for (host, run) in [("native", native as fn(&[&str]) -> Output), ("node", node)] {
-                let rows = out.path().join(format!("{host}.tsv"));
-                let output = run(&[
-                    "convert",
-                    &adapter,
-                    &document,
-                    "--not-carried",
-                    &rows.to_string_lossy(),
-                ]);
-                assert_eq!(
-                    output.status.code(),
-                    Some(0),
-                    "{}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
-                assert_eq!(
-                    std::fs::read_to_string(&rows).expect("the rows"),
+            for (written, name, text, expected) in [
+                (
+                    an_adapter_with_a_list as fn(&Path),
+                    "allergy.json",
+                    A_DOCUMENT_THE_LIST_LEAVES_SOME_OF,
                     NOT_CARRIED_OF_A_DOCUMENT,
-                    "{host}"
-                );
+                ),
+                (
+                    an_xml_adapter_with_a_list,
+                    "allergies.xml",
+                    AN_XML_DOCUMENT_THE_LIST_LEAVES_SOME_OF,
+                    NOT_CARRIED_OF_AN_XML_DOCUMENT,
+                ),
+            ] {
+                let adapter = scratch();
+                written(adapter.path());
+                let out = scratch();
+                let document = out.path().join(name);
+                std::fs::write(&document, text).expect("the document");
+                let adapter = adapter.path().to_string_lossy().into_owned();
+                let document = document.to_string_lossy().into_owned();
+                for (host, run) in [("native", native as fn(&[&str]) -> Output), ("node", node)] {
+                    let rows = out.path().join(format!("{host}.tsv"));
+                    let output = run(&[
+                        "convert",
+                        &adapter,
+                        &document,
+                        "--not-carried",
+                        &rows.to_string_lossy(),
+                    ]);
+                    assert_eq!(
+                        output.status.code(),
+                        Some(0),
+                        "{}",
+                        String::from_utf8_lossy(&output.stderr)
+                    );
+                    assert_eq!(
+                        std::fs::read_to_string(&rows).expect("the rows"),
+                        expected,
+                        "{host}"
+                    );
+                }
             }
         }
     }

@@ -3,10 +3,11 @@ mod common;
 use cascade_bridge::oxrdf::Term;
 use cascade_bridge::oxrdfio::{self, RdfFormat};
 use common::{
-    a_folder_of_three_documents, an_adapter_with_a_list, canonical, canonical_lines, copied_to,
-    map_of, names, outcomes, owing_a_title, quads, read_at_its_own_iri, results, scratch, tiny,
-    tiny_without_accounting, vocabularies, A_DOCUMENT_THE_LIST_LEAVES_SOME_OF, BASE,
-    COVERAGE_OF_AN_ADAPTER_WITH_A_LIST, MAX_LENGTH, NOT_CARRIED_OF_A_DOCUMENT,
+    a_folder_of_three_documents, an_adapter_with_a_list, an_xml_adapter_with_a_list, canonical,
+    canonical_lines, copied_to, map_of, names, outcomes, owing_a_title, quads, read_at_its_own_iri,
+    results, scratch, tiny, tiny_without_accounting, vocabularies,
+    A_DOCUMENT_THE_LIST_LEAVES_SOME_OF, BASE, COVERAGE_OF_AN_ADAPTER_WITH_A_LIST,
+    COVERAGE_OF_AN_XML_ADAPTER_WITH_A_LIST, MAX_LENGTH, NOT_CARRIED_OF_A_DOCUMENT,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command, Stdio};
@@ -1386,6 +1387,51 @@ mod saying_what_the_list_does_not_cover {
         assert_eq!(
             String::from_utf8_lossy(&run.stdout),
             COVERAGE_OF_AN_ADAPTER_WITH_A_LIST
+        );
+    }
+
+    #[test]
+    fn prints_them_for_an_xml_adapter_its_types_read_from_its_xml_schema() {
+        let adapter = scratch();
+        an_xml_adapter_with_a_list(adapter.path());
+        let run = cascade_bridge(&["coverage", &adapter.path().to_string_lossy()]);
+        succeeded(&run);
+        assert_eq!(
+            String::from_utf8_lossy(&run.stdout),
+            COVERAGE_OF_AN_XML_ADAPTER_WITH_A_LIST
+        );
+    }
+
+    #[test]
+    fn reads_a_template_name_with_the_lines_of_its_schema_type_as_well_as_its_own() {
+        let adapter = scratch();
+        an_xml_adapter_with_a_list(adapter.path());
+        std::fs::write(
+            adapter.path().join("carried.txt"),
+            "Allergies = 7.8.9
+*/templateId/@extension
+*/@xsi:type
+Allergies/title
+POCD_MT000040.Section/code/@code
+POCD_MT000040.Section/entry
+",
+        )
+        .expect("the list");
+        let run = cascade_bridge(&["coverage", &adapter.path().to_string_lossy()]);
+        succeeded(&run);
+        let printed = String::from_utf8_lossy(&run.stdout);
+        let rows: Vec<&str> = printed
+            .lines()
+            .filter(|row| row.contains("Allergies"))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "not-carried\tAllergies/code/@codeSystem\tstring\t",
+                "not-carried\tAllergies/entry/@typeCode\tstring\t",
+                "not-carried\tAllergies/entry/act\tPOCD_MT000040.Act\t5",
+            ],
+            "the rows its schema type's lines leave, none for a field they reach"
         );
     }
 }

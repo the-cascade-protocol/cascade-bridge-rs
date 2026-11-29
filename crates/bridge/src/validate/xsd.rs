@@ -63,6 +63,10 @@ const DEFINED_BY_DATATYPES: [&str; 13] = [
 
 pub(crate) struct Xsd {
     set: SchemaSet,
+    /// The primary schema's target namespace.
+    pub(crate) target: Option<String>,
+    /// By namespace, the prefix the schema documents first bind to it.
+    pub(crate) prefixes: HashMap<String, String>,
 }
 
 /// Up to the code's first dot: a rule, not one of its clauses.
@@ -156,32 +160,72 @@ impl ValidationSink for Reported {
     fn on_warning(&mut self, _warning: ValidationWarning) {}
 }
 
-impl Schema for Xsd {
-    fn errors(&self, xml: &str) -> Result<Vec<SchemaFinding>> {
+struct Ignored;
+
+impl ValidationSink for Ignored {
+    fn on_error(&mut self, _error: ValidationError) {}
+
+    fn on_warning(&mut self, _warning: ValidationWarning) {}
+}
+
+impl Xsd {
+    pub(crate) fn set(&self) -> &SchemaSet {
+        &self.set
+    }
+
+    /// Validates the document, telling `handler` of each element and attribute with what the run
+    /// found it to be, and `sink` of each fault.
+    fn run<S: ValidationSink, H: ValidationEventHandler<Error = Infallible>>(
+        &self,
+        xml: &str,
+        sink: S,
+        handler: &mut H,
+    ) -> Result<()> {
         let document = utf8_declaration(xml);
         let validator = SchemaValidator::new(
             &self.set,
             ValidationFlags::default() | ValidationFlags::PROCESS_IDENTITY_CONSTRAINTS,
         );
-        let at: At = Rc::default();
-        let findings: Rc<RefCell<Vec<SchemaFinding>>> = Rc::default();
-        let mut walked = Walked {
-            at: Rc::clone(&at),
-            siblings: Vec::new(),
-        };
-        let mut runtime = validator.start_run(Reported {
-            at,
-            findings: Rc::clone(&findings),
-        });
-        drive_quick_xml_with(document.as_bytes(), &mut runtime, &self.set, &mut walked)
+        let mut runtime = validator.start_run(sink);
+        drive_quick_xml_with(document.as_bytes(), &mut runtime, &self.set, handler)
             .map_err(|e| Error::document(e.to_string()))?;
         // Driven this way the run is not ended for us, and a diagnostic an
         // end-of-document check draws is drawn here or nowhere.
         runtime
             .end_validation()
             .map_err(|e| Error::document(e.to_string()))?;
+        Ok(())
+    }
+
+    /// Validates the document for what the run finds each node to be, its faults ignored.
+    pub(crate) fn typing<H: ValidationEventHandler<Error = Infallible>>(
+        &self,
+        xml: &str,
+        handler: &mut H,
+    ) -> Result<()> {
+        self.run(xml, Ignored, handler)
+    }
+}
+
+impl Schema for Xsd {
+    fn errors(&self, xml: &str) -> Result<Vec<SchemaFinding>> {
+        let at: At = Rc::default();
+        let findings: Rc<RefCell<Vec<SchemaFinding>>> = Rc::default();
+        let mut walked = Walked {
+            at: Rc::clone(&at),
+            siblings: Vec::new(),
+        };
+        let reported = Reported {
+            at,
+            findings: Rc::clone(&findings),
+        };
+        self.run(xml, reported, &mut walked)?;
         let broken = std::mem::take(&mut *findings.borrow_mut());
         Ok(broken)
+    }
+
+    fn xml(&self) -> Option<&Xsd> {
+        Some(self)
     }
 }
 
@@ -191,6 +235,8 @@ pub(crate) fn compile(iri: &str, resolver: &dyn Resolver) -> Result<Xsd> {
     let mut read: HashMap<String, String> = HashMap::new();
     let mut answered_by_the_bridge: HashMap<String, String> = HashMap::new();
     let mut pending: Vec<(String, Option<&str>)> = vec![(iri.to_owned(), None)];
+    let mut target = None;
+    let mut prefixes = HashMap::new();
     while let Some((location, copy)) = pending.pop() {
         let read_as = key(&location);
         if read.contains_key(&read_as) {
@@ -208,6 +254,14 @@ pub(crate) fn compile(iri: &str, resolver: &dyn Resolver) -> Result<Xsd> {
         let base =
             Iri::parse(location.clone()).map_err(|e| Error::adapter(format!("{location}: {e}")))?;
         let directed = directives(&text).map_err(|e| Error::adapter(format!("{location}: {e}")))?;
+        let (targets, bound) =
+            bindings(&text).map_err(|e| Error::adapter(format!("{location}: {e}")))?;
+        if location == iri {
+            target = targets;
+        }
+        for (namespace, prefix) in bound {
+            prefixes.entry(namespace).or_insert(prefix);
+        }
         for Directive { namespace, named } in directed {
             let joined = base
                 .resolve(&named)
@@ -255,7 +309,40 @@ pub(crate) fn compile(iri: &str, resolver: &dyn Resolver) -> Result<Xsd> {
     }
     Ok(Xsd {
         set: compiled.into_schema_set(),
+        target,
+        prefixes,
     })
+}
+
+/// A schema document's `targetNamespace`, and each namespace with the prefix bound to it.
+type Bindings = (Option<String>, Vec<(String, String)>);
+
+/// The bindings on a schema document's root element.
+fn bindings(text: &str) -> Result<Bindings> {
+    let mut reader = quick_xml::Reader::from_str(text);
+    loop {
+        match reader.read_event()? {
+            Event::Start(root) | Event::Empty(root) => {
+                let mut target = None;
+                let mut bound = Vec::new();
+                for attribute in root.attributes() {
+                    let attribute = attribute?;
+                    let value = attribute.unescape_value()?.into_owned();
+                    match attribute.key.as_ref() {
+                        b"targetNamespace" => target = Some(value),
+                        key => {
+                            if let Some(prefix) = key.strip_prefix(b"xmlns:") {
+                                bound.push((value, String::from_utf8_lossy(prefix).into_owned()));
+                            }
+                        }
+                    }
+                }
+                return Ok((target, bound));
+            }
+            Event::Eof => return Ok((None, Vec::new())),
+            _ => {}
+        }
+    }
 }
 
 struct Directive {
