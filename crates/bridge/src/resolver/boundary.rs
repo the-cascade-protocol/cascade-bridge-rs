@@ -1,5 +1,5 @@
 use crate::error::{ErrorKind, Map};
-use crate::fixtures::{tiny, tiny_with_vocabularies, with_accounting, ACCOUNTING, CRATE};
+use crate::fixtures::{tiny, tiny_with_vocabularies, with_gap_scheme, CRATE, GAP_SCHEME};
 use crate::library::Loaded;
 use crate::resolver::Resolver;
 
@@ -131,11 +131,11 @@ mod tests {
 
             #[test]
             fn serves_a_replaced_file_only_inside_the_adapter() {
-                let replaced = with_accounting("# replaced\n");
-                let inside = format!("{}{ACCOUNTING}", replaced.root());
+                let replaced = with_gap_scheme("# replaced\n");
+                let inside = format!("{}{GAP_SCHEME}", replaced.root());
                 assert_eq!(replaced.read(&inside).expect("inside"), b"# replaced\n");
 
-                let outside = format!("{}../{ACCOUNTING}", replaced.root());
+                let outside = format!("{}../{GAP_SCHEME}", replaced.root());
                 let refused = replaced.read(&outside).expect_err("outside the adapter");
                 assert!(
                     refused.to_string().contains("not inside the adapter"),

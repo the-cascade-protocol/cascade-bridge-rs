@@ -1,6 +1,4 @@
-use crate::fixtures::{
-    accounting, entry, tiny, with_accounting, Variant, ACCOUNTING, CRATE, GAP_SCHEME,
-};
+use crate::fixtures::{tiny, Variant, CRATE, GAP_SCHEME};
 use crate::harness::{run_manifest, RunOptions};
 use crate::load::load_adapter;
 use crate::resolver::Resolver;
@@ -47,46 +45,18 @@ mod tests {
             }
 
             #[test]
-            fn names_once_a_file_the_metadata_or_its_accounting_names_and_the_adapter_lacks() {
+            fn names_once_a_file_the_metadata_names_and_the_adapter_lacks() {
                 let root = tiny().root().to_owned();
-                let accounting_iri = format!("{root}{ACCOUNTING}");
-                let lookup = accounting(&[entry(
-                    "/item/note",
-                    "consumed",
-                    &[
-                        "bridge:lookupIn <missing-statuses.ttl>",
-                        "bridge:lookupNamesGap ex:statusOutsideTheTable",
-                    ],
-                )]);
-                let cases = [
-                    (
-                        Variant::of(tiny()).replacing_exactly(
-                            CRATE,
-                            ACCOUNTING,
-                            "vocab/missing-accounting.ttl",
-                            2,
-                        ),
-                        String::new(),
-                        format!("{root}vocab/missing-accounting.ttl"),
+                let cases = [(
+                    Variant::of(tiny()).replacing_exactly(
+                        CRATE,
+                        GAP_SCHEME,
+                        "vocab/missing-gaps.ttl",
+                        1,
                     ),
-                    (
-                        Variant::of(tiny()).replacing_exactly(
-                            CRATE,
-                            GAP_SCHEME,
-                            "vocab/missing-gaps.ttl",
-                            1,
-                        ),
-                        String::new(),
-                        format!("{root}vocab/missing-gaps.ttl"),
-                    ),
-                    (
-                        with_accounting(&lookup),
-                        format!(
-                            "{accounting_iri}: the entry for /item/note looks its values up in "
-                        ),
-                        format!("{root}vocab/missing-statuses.ttl"),
-                    ),
-                ];
+                    String::new(),
+                    format!("{root}vocab/missing-gaps.ttl"),
+                )];
                 for (variant, context, missing) in cases {
                     let refused = refusal(&variant);
                     let named = refused

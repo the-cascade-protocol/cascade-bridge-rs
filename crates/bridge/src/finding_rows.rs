@@ -1,9 +1,9 @@
 use crate::annotation::SelectorType;
 use crate::error::Result;
 use crate::terms::{
-    CASCADE_OCCURRENCE_COUNT, CASCADE_SOURCE_PATH_NOT_ACCOUNTED, OA_ANNOTATION, OA_HAS_BODY,
-    OA_HAS_SELECTOR, OA_HAS_TARGET, OA_MOTIVATED_BY, OA_REFINED_BY, RDF_TYPE, RDF_VALUE,
-    SH_FOCUS_NODE, SH_INFO, SH_RESULT_PATH, SH_RESULT_SEVERITY, SH_VALUE,
+    CASCADE_OCCURRENCE_COUNT, OA_ANNOTATION, OA_HAS_BODY, OA_HAS_SELECTOR, OA_HAS_TARGET,
+    OA_MOTIVATED_BY, OA_REFINED_BY, RDF_TYPE, RDF_VALUE, SH_FOCUS_NODE, SH_INFO, SH_RESULT_PATH,
+    SH_RESULT_SEVERITY, SH_VALUE,
 };
 use crate::validate::names_a_schema_rule;
 use oxrdf::vocab::xsd;
@@ -125,7 +125,6 @@ impl Row {
 pub(crate) struct Finding {
     pub(crate) body: String,
     pub(crate) severity: Option<String>,
-    pub(crate) value: Option<String>,
     pub(crate) path: Option<String>,
     pub(crate) focus: Option<String>,
     /// What it says that a row cannot hold: each predicate beyond [`BESIDE_THE_ROW`], and
@@ -237,7 +236,6 @@ fn finding(description: &Description<'_>, annotation: &Term) -> Finding {
         beyond,
         body: kept(OA_HAS_BODY).unwrap_or_default(),
         severity: kept(SH_RESULT_SEVERITY),
-        value: kept(SH_VALUE),
         path: kept(SH_RESULT_PATH),
         focus: kept(SH_FOCUS_NODE),
         row: row.map_err(|why| format!("a finding that cannot be said as a row: {why}")),
@@ -288,10 +286,7 @@ fn row_of(description: &Description<'_>, annotation: &Term) -> std::result::Resu
 
 /// Whether the Bridge itself, and no adapter's findings query, writes findings of the body.
 fn written_by_the_bridge(body: &str) -> bool {
-    body.starts_with(SHACL)
-        || body.starts_with(BRIDGE)
-        || body == CASCADE_SOURCE_PATH_NOT_ACCOUNTED
-        || names_a_schema_rule(body)
+    body.starts_with(SHACL) || body.starts_with(BRIDGE) || names_a_schema_rule(body)
 }
 
 /// The rows of findings, each finding sayable as one; otherwise why not. A finding is

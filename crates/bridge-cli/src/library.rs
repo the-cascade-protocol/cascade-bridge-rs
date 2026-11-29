@@ -253,7 +253,6 @@ fn call(case: &mut Case, call: &Value, written: &Written) -> Result<(), String> 
             let format = format(arguments)?;
             let options = ConvertOptions {
                 findings: asked(arguments, "findings")?,
-                census: asked(arguments, "census")?,
                 ..ConvertOptions::default()
             };
             let Some(loaded) = case.loaded() else {

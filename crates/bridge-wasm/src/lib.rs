@@ -61,14 +61,12 @@ export interface Description {
 
 export interface ConvertOptions {
   format?: Format;
-  /** Asks for every finding but the census: the queries', the schemas', the vocabulary's and the accounting entries'. Not asked for by default. */
+  /** Asks for the findings: the queries', the schemas' and the vocabulary's. Not asked for by default. */
   findings?: boolean;
-  /** Asks for the census: a finding for each path of a record no accounting entry carries. Not asked for by default. */
-  census?: boolean;
   /** Asks for the places of the document the adapter's list of carried fields does not carry, into `Conversion.notCarried`. Not asked for by default. */
   notCarried?: boolean;
   findingsRelativeTo?: string;
-  /** Writes the findings `findings` and `census` asked for as the rows a conversion test names as its expected findings, into `Conversion.findingRows`. A finding a row cannot hold throws. */
+  /** Writes the findings `findings` asked for as the rows a conversion test names as its expected findings, into `Conversion.findingRows`. A finding a row cannot hold throws. */
   findingRows?: boolean;
   /** Times each query, and counts its executions and rows, into `Conversion.queries`. */
   profile?: boolean;
@@ -105,7 +103,7 @@ export type Skip = "schema" | "shapes" | "findings";
 
 export interface Conversion {
   graph: Uint8Array;
-  /** The findings `ConvertOptions.findings` and `ConvertOptions.census` asked for; absent where neither was, or where `unvalidated` is set. */
+  /** The findings `ConvertOptions.findings` asked for; absent where it did not, or where `unvalidated` is set. */
   findings?: Uint8Array;
   /** The rows of those findings, as UTF-8 text, where `ConvertOptions.findingRows` asked for them and the findings were asked for. */
   findingRows?: Uint8Array;
@@ -137,8 +135,6 @@ export interface TestEntry {
   name: string;
   outcome: "passed" | "failed" | "cantTell" | "untested" | "inapplicable";
   description: string;
-  /** Each occurrence of a path the accounting says is carried that the entry's conversions owed and did not meet, in full, as `Adapter.unmet` gives one; the description says the first few. */
-  unmet: string[];
   seconds: number;
 }
 
@@ -148,20 +144,10 @@ export interface TestReport {
   bridge: { name: string; version: string; profiles: string[] };
 }
 
-export interface SurveyOptions {
-  /** Keeps the paths of one record kind. */
-  kind?: string;
-  /** Keeps a path and the paths below it. */
-  under?: string;
-}
-
 export interface SurveyReport {
-  read: number;
-  records: number;
+  /** How many documents were listed as not read. */
   notRead: number;
-  /** The report as `cascade-bridge survey` prints it, after its adapter line. */
-  text: string;
-  /** Every path the survey saw, as `cascade-bridge survey --tsv` writes it. */
+  /** The report as `cascade-bridge survey` prints it: the rows `?place ?documents ?count ?firstDocument`, most documents first, then the documents not read. */
   tsv: string;
 }
 
@@ -200,8 +186,6 @@ extern "C" {
     pub type TestOptionsValue;
     #[wasm_bindgen(typescript_type = "TestReport")]
     pub type TestReportValue;
-    #[wasm_bindgen(typescript_type = "SurveyOptions")]
-    pub type SurveyOptionsValue;
     #[wasm_bindgen(typescript_type = "SurveyReport")]
     pub type SurveyReportValue;
     #[wasm_bindgen(typescript_type = "Skip[]")]
@@ -637,7 +621,6 @@ impl Adapter {
                         executor: self::executor(&options)?,
                         budgets: self::budgets(&options)?,
                         findings: switch(&options, "findings")?,
-                        census: switch(&options, "census")?,
                         not_carried: switch(&options, "notCarried")?,
                     },
                 ),
@@ -729,21 +712,18 @@ impl Adapter {
         Ok(value.unchecked_into())
     }
 
-    /// Throws where no survey could be made of any document: the adapter names no accounting, or
-    /// `envelope` is none of its own. Asked before the first document, so a folder with none to
-    /// read is refused as one with many.
+    /// Throws where no survey could be made of any document: the adapter names no list of
+    /// carried fields, or no schema to read the types of its nodes from. Asked before the first
+    /// document, so a folder with none to read is refused as one with many.
     #[wasm_bindgen(js_name = checkSurvey)]
-    pub fn check_survey(&self, envelope: Option<String>) -> Result<(), JsValue> {
+    pub fn check_survey(&self) -> Result<(), JsValue> {
         guarded()?;
-        self.loaded
-            .check_survey(envelope.as_deref())
-            .map_err(thrown)
+        self.loaded.check_survey().map_err(thrown)
     }
 
-    /// Adds what the records of the document hold at each path, read against the accounting, to
-    /// `into` under `name`; a document that cannot be read is listed there as not read. It throws
-    /// only where no survey can be made: the adapter names no accounting, or `document.envelope`
-    /// is none of its own.
+    /// Adds what the document holds that the adapter's list does not carry to `into` under
+    /// `name`; a document that cannot be read is listed there as not read. It throws only where
+    /// no survey can be made, as `checkSurvey` says.
     pub fn survey(
         &self,
         into: &mut Survey,
@@ -779,32 +759,10 @@ impl Adapter {
             .collect::<Array>()
             .unchecked_into())
     }
-
-    /// Each occurrence of a path the accounting says is carried that a conversion of the
-    /// document owes and neither writes nor reports, one line each: what `test` fails an entry
-    /// for. Of `options`, only `executor` and the budgets are read.
-    pub fn unmet(
-        &self,
-        document: &DocumentValue,
-        options: Option<ConvertOptionsValue>,
-    ) -> Result<StringsValue, JsValue> {
-        guarded()?;
-        let read = DocumentRead::of(document)?;
-        let options = match options.filter(|options| !absent(options)) {
-            Some(options) => ConvertOptions {
-                executor: self::executor(&options)?,
-                budgets: self::budgets(&options)?,
-                ..ConvertOptions::default()
-            },
-            None => ConvertOptions::default(),
-        };
-        let document = read.document();
-        let unmet = self.loaded.unmet(&document, options).map_err(thrown)?;
-        Ok(strings(&unmet).unchecked_into())
-    }
 }
 
-/// What the documents of a folder, surveyed one by one with `Adapter.survey`, hold at each path.
+/// What the documents of a folder, surveyed one by one with `Adapter.survey`, hold that the
+/// adapter's list does not carry.
 #[wasm_bindgen]
 #[derive(Default)]
 pub struct Survey {
@@ -824,25 +782,15 @@ impl Survey {
         self.inner.not_read(name, reason);
     }
 
-    pub fn report(
-        &self,
-        options: Option<SurveyOptionsValue>,
-    ) -> Result<SurveyReportValue, JsValue> {
+    pub fn report(&self) -> Result<SurveyReportValue, JsValue> {
         guarded()?;
-        let narrowing = match options.filter(|options| !absent(options)) {
-            Some(options) => cascade_bridge::Narrowing {
-                kind: optional_text(&options, "kind", "options")?,
-                under: optional_text(&options, "under", "options")?,
-            },
-            None => cascade_bridge::Narrowing::default(),
-        };
-        let report = self.inner.report(&narrowing);
         let value = JsValue::from(Object::new());
-        set(&value, "read", &(report.read as f64).into());
-        set(&value, "records", &(report.records as f64).into());
-        set(&value, "notRead", &(report.not_read.len() as f64).into());
-        set(&value, "text", &report.text().as_str().into());
-        set(&value, "tsv", &report.tsv().as_str().into());
+        set(
+            &value,
+            "notRead",
+            &(self.inner.not_read_count() as f64).into(),
+        );
+        set(&value, "tsv", &self.inner.tsv().as_str().into());
         Ok(value.unchecked_into())
     }
 }
@@ -882,7 +830,6 @@ pub fn test(
             set(&value, "name", &entry.name.as_str().into());
             set(&value, "outcome", &entry.outcome.as_str().into());
             set(&value, "description", &entry.description.as_str().into());
-            set(&value, "unmet", &strings(&entry.unmet));
             set(&value, "seconds", &entry.elapsed.as_secs_f64().into());
             value
         })

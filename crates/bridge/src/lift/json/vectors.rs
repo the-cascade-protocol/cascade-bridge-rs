@@ -1,7 +1,7 @@
 // tests/lift/ is a copy of fixtures/lift/ in the-cascade-protocol/cascade-bridge-spec, the authority.
 use super::{lift, lifted};
 use crate::fixtures::{fixture, fixture_names};
-use crate::lift::{Admission, Lift, Paths, Reading};
+use crate::lift::{Admission, Lift, Reading};
 use crate::rdf::canonical_lines;
 use oxrdf::Quad;
 use oxrdfio::{RdfFormat, RdfParser};
@@ -56,8 +56,7 @@ pub(super) fn skeleton(text: &str, path: &str) -> BTreeSet<String> {
         envelopes: vec![&admission],
         named: Some(0),
     };
-    let lift: Box<dyn Lift + '_> =
-        Box::new(lift(text, &reading, Paths::Dropped).expect("the lift"));
+    let lift: Box<dyn Lift + '_> = Box::new(lift(text, &reading).expect("the lift"));
     canonical(
         lift.into_skeleton()
             .expect("the skeleton")

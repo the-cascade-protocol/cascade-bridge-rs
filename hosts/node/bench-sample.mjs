@@ -106,7 +106,6 @@ function converted(adapter, document, options, written) {
   const before = { at: performance.now(), grows: grows() };
   const conversion = adapter.convert(document, {
     findings: true,
-    census: true,
     notCarried: true,
     executor: given.executor,
     memoryBudgetMiB: given.memoryBudgetMiB,

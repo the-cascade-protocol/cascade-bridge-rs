@@ -73,18 +73,13 @@ fn graph_of_any_document(conversion: &Conversion) -> Vec<String> {
         .collect()
 }
 
-const ORACLE: &str = "fixtures/findings/two.ttl";
+const ORACLE: &str = "fixtures/findings/two.tsv";
 const RECORD: &str = "\"/catalog/item[1]\"";
-/// Whole: the census finding of the same record names the same node.
-const QUERY_FINDING: &str = r#"rdf:value "note[1]" ]
-    ]
-  ] ;
-  oa:hasBody ex:noteHasNoTerm ;
-  oa:motivatedBy oa:classifying ;
-  sh:resultSeverity sh:Info ."#;
+/// The row of the note the query writes at the first record, as the rows file says its address.
+const QUERY_FINDING: &str = "\"note[1]\"";
 
 fn query_finding(address: &str) -> String {
-    QUERY_FINDING.replacen("note[1]", address, 1)
+    format!("\"{address}\"")
 }
 
 /// The entry's outcome, and its description.
@@ -106,19 +101,6 @@ fn spelled(adapter: &str, oracle: &str) -> Variant {
         .replacing(NOTE_QUERY, NOTE, format!("rdf:value \"{adapter}\""))
         .replacing(ORACLE, QUERY_FINDING, query_finding(oracle))
 }
-
-const REPORTED: &str = "@prefix ex:  <urn:example:catalog#> .
-
-[] a oa:Annotation ;
-  oa:hasTarget [
-    oa:hasSource <../in/two.xml> ;
-    oa:hasSelector [ a oa:XPathSelector ; rdf:value \"/catalog\" ]
-  ] ;
-  oa:hasBody <https://ns.cascadeprotocol.org/bridge/v1-draft#addressNotOneNode> ;
-  oa:motivatedBy oa:classifying ;
-  sh:value \"nowhere\" ;
-  sh:resultSeverity sh:Violation .
-";
 
 mod tests {
     use super::*;
@@ -354,8 +336,7 @@ mod tests {
                 let (outcome, said) = judged(
                     &Variant::of(tiny())
                         .replacing(NOTE_QUERY, NOTE, "rdf:value \"nowhere\"")
-                        .replacing(ORACLE, QUERY_FINDING, query_finding("nowhere"))
-                        .replacing(ORACLE, "@prefix ex:  <urn:example:catalog#> .", REPORTED),
+                        .replacing(ORACLE, QUERY_FINDING, query_finding("nowhere")),
                     "pass",
                 );
                 assert_eq!(outcome, "failed", "{said}");

@@ -6,9 +6,7 @@ use crate::terms::{
     BRIDGE_DOC_ROOT_ELEMENT_NAME, BRIDGE_DOC_ROOT_MEMBER_NAME, BRIDGE_DOC_ROOT_MEMBER_VALUE,
     BRIDGE_ELEMENT_NAME_BREAKING_TEXT, BRIDGE_ELEMENT_NAME_OF_EACH_RECORD, BRIDGE_ENVELOPE,
     BRIDGE_FINDINGS_QUERY, BRIDGE_GAP_SCHEME, BRIDGE_JSON_PATH_OF_EACH_RECORD, BRIDGE_MAPPING,
-    BRIDGE_PATH_OF_CONTAINED_CONTENT_BELOW_CONTENT, BRIDGE_PATH_OF_CONTENT_IN_RECORD,
-    BRIDGE_PATH_OF_RECORD_KIND_BELOW_CONTENT, BRIDGE_PATH_OF_TYPE_ID_BELOW_NODE,
-    BRIDGE_REQUIRES_PROFILE, BRIDGE_SOURCE_ACCOUNTING, BRIDGE_SOURCE_MEDIA_TYPE,
+    BRIDGE_PATH_OF_TYPE_ID_BELOW_NODE, BRIDGE_REQUIRES_PROFILE, BRIDGE_SOURCE_MEDIA_TYPE,
     BRIDGE_SOURCE_SCHEMA, BRIDGE_TABLE, BRIDGE_TEST_MANIFEST, BRIDGE_VOCABULARY_FILE, RDF_FIRST,
     RDF_NIL, RDF_REST, RDF_TYPE, SCHEMA_ABOUT, SCHEMA_IDENTIFIER, SCHEMA_NAME, SCHEMA_VERSION,
 };
@@ -44,9 +42,6 @@ pub(crate) struct Envelope {
     pub(crate) doc_root_member_name: Option<String>,
     pub(crate) doc_root_member_value: Option<String>,
     pub(crate) json_path_of_each_record: Option<String>,
-    pub(crate) path_of_content_in_record: Option<String>,
-    pub(crate) path_of_contained_content_below_content: Option<String>,
-    pub(crate) path_of_record_kind_below_content: Option<String>,
     pub(crate) document_schema: Option<String>,
     pub(crate) source_schema: Option<String>,
 }
@@ -63,7 +58,6 @@ pub(crate) struct Adapter {
     pub(crate) source_schema: Option<String>,
     /// Paths in the checkout the engine command is given, not files of the crate.
     pub(crate) vocabulary_files: Vec<String>,
-    pub(crate) source_accounting: Option<String>,
     pub(crate) carried_fields: Option<String>,
     pub(crate) paths_of_type_id_below_node: Vec<String>,
     pub(crate) gap_scheme: Option<String>,
@@ -256,17 +250,6 @@ fn crate_read(metadata: &[u8], root: &str) -> Result<Adapter> {
             doc_root_member_name: one(&graph, &s, BRIDGE_DOC_ROOT_MEMBER_NAME)?,
             doc_root_member_value: one(&graph, &s, BRIDGE_DOC_ROOT_MEMBER_VALUE)?,
             json_path_of_each_record: one(&graph, &s, BRIDGE_JSON_PATH_OF_EACH_RECORD)?,
-            path_of_content_in_record: one(&graph, &s, BRIDGE_PATH_OF_CONTENT_IN_RECORD)?,
-            path_of_contained_content_below_content: one(
-                &graph,
-                &s,
-                BRIDGE_PATH_OF_CONTAINED_CONTENT_BELOW_CONTENT,
-            )?,
-            path_of_record_kind_below_content: one(
-                &graph,
-                &s,
-                BRIDGE_PATH_OF_RECORD_KIND_BELOW_CONTENT,
-            )?,
             document_schema: one(&graph, &s, BRIDGE_DOCUMENT_SCHEMA)?,
             source_schema: one(&graph, &s, BRIDGE_SOURCE_SCHEMA)?,
             iri,
@@ -289,7 +272,6 @@ fn crate_read(metadata: &[u8], root: &str) -> Result<Adapter> {
         source_media_type: one(&graph, &root_subject, BRIDGE_SOURCE_MEDIA_TYPE)?,
         source_schema: one(&graph, &root_subject, BRIDGE_SOURCE_SCHEMA)?,
         vocabulary_files: values(&graph, &root_subject, BRIDGE_VOCABULARY_FILE)?,
-        source_accounting: one(&graph, &root_subject, BRIDGE_SOURCE_ACCOUNTING)?,
         carried_fields: one(&graph, &root_subject, BRIDGE_CARRIED_FIELDS)?,
         paths_of_type_id_below_node: values(
             &graph,

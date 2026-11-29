@@ -18,7 +18,6 @@ const MAPPING: &str = "mapping/item.rq";
 const VOCABULARY_FILE: &str = "ontologies/catalog/v1/catalog.ttl";
 const OA_HAS_SOURCE: &str = "http://www.w3.org/ns/oa#hasSource";
 const OA_HAS_BODY: &str = "http://www.w3.org/ns/oa#hasBody";
-const PATH_NOT_ACCOUNTED: &str = "https://ns.cascadeprotocol.org/cascade#SourcePathNotAccounted";
 const EARL_TEST: &str = "http://www.w3.org/ns/earl#test";
 const DOAP_REVISION: &str = "http://usefulinc.com/ns/doap#revision";
 
@@ -93,16 +92,15 @@ fn load(adapter: &Files, vocabulary: &Files) -> Loaded {
 }
 
 fn convert(adapter: &Loaded, bytes: &[u8]) -> Conversion {
-    asking(adapter, bytes, true, true)
+    asking(adapter, bytes, true)
 }
 
-fn asking(adapter: &Loaded, bytes: &[u8], findings: bool, census: bool) -> Conversion {
+fn asking(adapter: &Loaded, bytes: &[u8], findings: bool) -> Conversion {
     adapter
         .convert_with(
             &document(bytes),
             ConvertOptions {
                 findings,
-                census,
                 ..ConvertOptions::default()
             },
         )
@@ -176,7 +174,6 @@ fn profiled_queries() -> (usize, Vec<QueryProfile>) {
             &document(&two),
             ConvertOptions {
                 findings: true,
-                census: true,
                 ..ConvertOptions::default()
             },
         )
@@ -440,61 +437,10 @@ mod converting_a_document {
             assert_eq!(plain.finding_count, 0);
             let graph = canonical(&written(plain.graph(Format::Turtle)));
             assert!(names_an_item(&graph), "{graph:?}");
-            for (findings, census) in [(true, false), (false, true), (true, true)] {
-                let asked = asking(&loaded, &two, findings, census);
-                assert_eq!(
-                    canonical(&written(asked.graph(Format::Turtle))),
-                    graph,
-                    "findings {findings}, census {census}"
-                );
-                let counted = bodies(&asked).expect("findings, which the convert asked for");
-                assert_eq!(
-                    asked.finding_count,
-                    counted.values().sum::<usize>(),
-                    "findings {findings}, census {census}"
-                );
-            }
-        }
-
-        /// returns the census only where asked, and every other finding only where the findings are
-        #[test]
-        fn returns_the_census_only_where_asked_and_every_other_finding_only_where_the_findings_are()
-        {
-            let loaded = load(&tiny_to_load(), &vocabulary());
-            for path in ["fixtures/in/unaccounted-child.xml", "fixtures/in/two.xml"] {
-                let bytes = fixture(path);
-                let both = bodies(&asking(&loaded, &bytes, true, true)).expect("both asked");
-                let (census, others): (BTreeMap<_, _>, BTreeMap<_, _>) = both
-                    .into_iter()
-                    .partition(|(body, _)| body == PATH_NOT_ACCOUNTED);
-                assert_eq!(
-                    bodies(&asking(&loaded, &bytes, false, true)),
-                    Some(census),
-                    "{path}"
-                );
-                assert_eq!(
-                    bodies(&asking(&loaded, &bytes, true, false)),
-                    Some(others),
-                    "{path}"
-                );
-            }
-            let census = bodies(&asking(
-                &loaded,
-                &fixture("fixtures/in/unaccounted-child.xml"),
-                false,
-                true,
-            ));
-            assert_eq!(
-                census,
-                Some(BTreeMap::from([(PATH_NOT_ACCOUNTED.to_owned(), 1)]))
-            );
-            let others = bodies(&asking(
-                &loaded,
-                &fixture("fixtures/in/two.xml"),
-                true,
-                false,
-            ));
-            assert!(others.is_some_and(|found| !found.is_empty()));
+            let asked = asking(&loaded, &two, true);
+            assert_eq!(canonical(&written(asked.graph(Format::Turtle))), graph);
+            let counted = bodies(&asked).expect("findings, which the convert asked for");
+            assert_eq!(asked.finding_count, counted.values().sum::<usize>());
         }
 
         #[test]
@@ -552,7 +498,6 @@ mod converting_a_document {
                     },
                     ConvertOptions {
                         findings: true,
-                        census: true,
                         ..ConvertOptions::default()
                     },
                 )
@@ -927,7 +872,6 @@ mod measuring_a_load_and_a_convert {
                     &document(&two),
                     ConvertOptions {
                         findings: true,
-                        census: true,
                         ..ConvertOptions::default()
                     },
                 )
@@ -1059,7 +1003,6 @@ mod running_an_adapter_s_test_manifest {
                 "graph-fail",
                 "findings-fail",
                 "findings-repeated",
-                "census",
                 "shapes",
                 "input-only",
                 "dataset",

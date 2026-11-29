@@ -31,29 +31,6 @@ pub fn scratch() -> TempDir {
     tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a scratch directory")
 }
 
-const SURVEYED_ONE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<catalog><item id="1"><title>One</title><novelty>a</novelty><novelty>b</novelty></item></catalog>"#;
-const SURVEYED_TWO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<catalog><item id="2" internal="x"><title>Two</title><note>n</note></item></catalog>"#;
-const SURVEYED_THREE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<catalog><item id="3"><title>Three</title><note>m</note><novelty>c</novelty></item></catalog>"#;
-
-/// Three documents for the tiny adapter, two holding a path no entry names (`novelty`, three
-/// times between them), two a path whose entry says `noHome` (`note`), one a path whose entry says
-/// `ignored` (`@internal`), and a file that is no document.
-pub fn a_folder_of_three_documents() -> TempDir {
-    let folder = scratch();
-    for (name, text) in [
-        ("one.xml", SURVEYED_ONE),
-        ("two.xml", SURVEYED_TWO),
-        ("three.xml", SURVEYED_THREE),
-        ("broken.xml", "not a document"),
-    ] {
-        std::fs::write(folder.path().join(name), text).expect("a document");
-    }
-    folder
-}
-
 const LISTING_CRATE: &str = r#"{
   "@context": [
     "https://w3id.org/ro/crate/1.2/context",
@@ -229,18 +206,6 @@ POCD_MT000040.Section/entry/@typeCode\t1\t/*[local-name()='section' and namespac
 POCD_MT000040.Section/title\t1\t/*[local-name()='section' and namespace-uri()='urn:hl7-org:v3']/*[local-name()='title' and namespace-uri()='urn:hl7-org:v3'][1]
 ";
 
-/// The tiny adapter copied to `to` with the accounting struck out of its crate.
-pub fn tiny_without_accounting(to: &Path) {
-    copied_to(&tiny(), to);
-    let crate_file = to.join("ro-crate-metadata.json");
-    let text = std::fs::read_to_string(&crate_file).expect("the crate");
-    let kept: Vec<&str> = text
-        .lines()
-        .filter(|line| !line.contains("bridge:sourceAccounting"))
-        .collect();
-    std::fs::write(&crate_file, kept.join("\n")).expect("the crate without its accounting");
-}
-
 pub fn quads(bytes: &[u8], format: RdfFormat, base: &str) -> Vec<Quad> {
     RdfParser::from_format(format)
         .with_base_iri(base)
@@ -293,46 +258,6 @@ pub fn copied_to(from: &Path, to: &Path) {
             std::fs::copy(entry.path(), &target).expect("a copied file");
         }
     }
-}
-
-/// The tiny adapter copied to `to`, each item a record whose version arrives with its id
-/// and holds no title, which its accounting says is carried as the item's `ex:title`.
-pub fn owing_a_title(to: &Path) {
-    copied_to(&tiny(), to);
-    std::fs::write(
-        to.join("mapping/item.rq"),
-        "PREFIX fx:     <http://sparql.xyz/facade-x/ns/>
-PREFIX xyz:    <http://sparql.xyz/facade-x/data/>
-PREFIX prov:   <http://www.w3.org/ns/prov#>
-PREFIX pav:    <http://purl.org/pav/>
-PREFIX bridge: <https://ns.cascadeprotocol.org/bridge/v1-draft#>
-PREFIX ex:     <urn:example:catalog#>
-CONSTRUCT {
-  ?s a ex:Item .
-  ?v prov:specializationOf ?s .
-  [] bridge:arrivedAs ?v ; pav:version ?id .
-}
-WHERE {
-  ?item a fx:root, xyz:item ; xyz:id ?id .
-  BIND(IRI(CONCAT(\"urn:example:item:\", ?id)) AS ?s)
-  BIND(IRI(CONCAT(\"urn:example:draft:\", ?id)) AS ?v)
-}
-",
-    )
-    .expect("the mapping");
-    let accounting = to.join("vocab/catalog-accounting.ttl");
-    let text = std::fs::read_to_string(&accounting).expect("the accounting");
-    let entry = "bridge:sourcePath \"/item/title\" ;\n   bridge:verdict bridge:carried .";
-    assert_eq!(text.matches(entry).count(), 1, "the entry for /item/title");
-    std::fs::write(
-        &accounting,
-        text.replace(
-            entry,
-            "bridge:sourcePath \"/item/title\" ;\n   bridge:verdict bridge:carried ;\n   \
-             bridge:carriedAs [ bridge:inRecordClass ex:Item ; bridge:asProperty ex:title ] .",
-        ),
-    )
-    .expect("the accounting");
 }
 
 pub fn outcomes(report: &Path) -> BTreeMap<String, String> {

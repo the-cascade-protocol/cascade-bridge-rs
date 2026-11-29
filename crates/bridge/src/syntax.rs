@@ -1,6 +1,6 @@
 use crate::annotation::{Record, SelectorType};
 use crate::error::{Error, Result};
-use crate::lift::{self, xml, Admission, Lift, Paths, Reading};
+use crate::lift::{self, xml, Admission, Lift, Reading};
 use crate::load::{Adapter, Envelope};
 use crate::resolver::Resolver;
 use crate::terms::{OA_REFINED_BY, RDF_VALUE};
@@ -42,7 +42,7 @@ impl Syntax {
     }
 
     /// Whether `text` is an empty occurrence in this syntax, which is what a value of it
-    /// written is empty as: the lift and the accounting check both ask here.
+    /// written is empty as.
     pub(crate) fn holds_nothing(self, text: &str) -> bool {
         match self {
             Self::Xml => decode::is_xml_space(text),
@@ -69,7 +69,6 @@ impl Syntax {
         match self {
             Self::Xml => Ok(Admission {
                 root: envelope.doc_root_element_name.clone(),
-                unread_kind_path: envelope.path_of_record_kind_below_content.clone(),
                 ..Admission::default()
             }),
             Self::Json => {
@@ -77,23 +76,10 @@ impl Syntax {
                     json::path(path)
                         .map_err(|e| Error::adapter(format!("envelope {}: {e}", envelope.iri)))?;
                 }
-                let content = envelope.path_of_content_in_record.as_deref().unwrap_or("");
                 Ok(Admission {
                     root: envelope.doc_root_member_name.clone(),
                     value: envelope.doc_root_member_value.clone(),
                     records: envelope.json_path_of_each_record.clone(),
-                    unread_kind_path: None,
-                    kinds: envelope
-                        .path_of_record_kind_below_content
-                        .as_ref()
-                        .map(|kind| lift::Kinds {
-                            record: format!("{content}{kind}"),
-                            contained: envelope
-                                .path_of_contained_content_below_content
-                                .as_ref()
-                                .map(|contained| format!("{content}{contained}")),
-                            kind: kind.clone(),
-                        }),
                 })
             }
         }
@@ -110,16 +96,14 @@ impl Syntax {
         self,
         text: &'a str,
         reading: &Reading<'_>,
-        paths: Paths,
     ) -> Result<Box<dyn Lift + 'a>> {
         match self {
             Self::Xml => Ok(Box::new(xml::lift_text(
                 Cow::Borrowed(text),
                 reading.element,
                 reading.breaking,
-                paths,
             )?)),
-            Self::Json => Ok(Box::new(lift::json::lift(text, reading, paths)?)),
+            Self::Json => Ok(Box::new(lift::json::lift(text, reading)?)),
         }
     }
 
