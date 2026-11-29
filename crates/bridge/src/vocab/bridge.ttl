@@ -9,6 +9,7 @@
 @prefix prov:   <http://www.w3.org/ns/prov#> .
 @prefix pav:    <http://purl.org/pav/> .
 @prefix oa:     <http://www.w3.org/ns/oa#> .
+@prefix earl:   <http://www.w3.org/ns/earl#> .
 
 <https://ns.cascadeprotocol.org/bridge/v1-draft#> a owl:Ontology ;
   dct:title "Cascade Bridge Vocabulary"@en ;
@@ -158,6 +159,19 @@ bridge:gapScheme a owl:ObjectProperty ;
   rdfs:domain bridge:Adapter ;
   rdfs:isDefinedBy <https://ns.cascadeprotocol.org/bridge/v1-draft#> .
 
+bridge:carriedFields a owl:ObjectProperty ;
+  rdfs:label "carried fields"@en ;
+  rdfs:comment "The adapter's plain-text list of the places of its source it carries, one per line; a place it does not list it does not carry."@en ;
+  rdfs:domain bridge:Adapter ;
+  rdfs:isDefinedBy <https://ns.cascadeprotocol.org/bridge/v1-draft#> .
+
+bridge:pathOfTypeIdBelowNode a owl:DatatypeProperty ;
+  rdfs:label "path of type id below node"@en ;
+  rdfs:comment "Where a node states what it is, written as a line of the list of carried fields: a type, or * for any, then the path to the member stating it (*/resourceType, Extension/url, */templateId/@root). An adapter may give more than one. The list may then name an id on a Name = id line."@en ;
+  rdfs:domain bridge:Adapter ;
+  rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://ns.cascadeprotocol.org/bridge/v1-draft#> .
+
 bridge:closedBy a owl:ObjectProperty ;
   rdfs:label "closed by"@en ;
   rdfs:comment "The Cascade term whose declaration would let the adapter carry what the gap says it cannot."@en ;
@@ -185,6 +199,11 @@ bridge:sourceLacksRequired a skos:Concept ;
 
 bridge:carriedWithLoss a skos:Concept ;
   skos:prefLabel "what a record holds at a source path, carried but not wholly"@en ;
+  skos:inScheme bridge:gapKinds ;
+  rdfs:isDefinedBy <https://ns.cascadeprotocol.org/bridge/v1-draft#> .
+
+bridge:elementNotCarried a skos:Concept ;
+  skos:prefLabel "an element of the source of which nothing, neither the element nor anything in it, is carried"@en ;
   skos:inScheme bridge:gapKinds ;
   rdfs:isDefinedBy <https://ns.cascadeprotocol.org/bridge/v1-draft#> .
 
@@ -417,6 +436,22 @@ bridge:IdentityRelationTest a owl:Class ;
   rdfs:comment "Convert each bridge:conversion of the action on its own: its bridge:input, in its bridge:envelope, supplied with the facts its bridge:facts names. Each conversion names one record: the record of the version whose arrival's oa:hasSelector has the conversion's bridge:selector as its rdf:value or, where the conversion carries none, the one record of its graph a version arrived for. Where the result's bridge:sameRecord is true the two records' names must be equal, and where it is false they must differ. A conversion naming no record, or more than one, fails the entry."@en ;
   rdfs:isDefinedBy <https://ns.cascadeprotocol.org/bridge/v1-draft#> .
 
+bridge:findingsAreWhatTheTestNames a earl:TestRequirement ;
+  rdfs:label "the findings are what the test names"@en ;
+  rdfs:isDefinedBy <https://ns.cascadeprotocol.org/bridge/v1-draft#> .
+
+bridge:expectedFailedCheck a owl:ObjectProperty ;
+  rdfs:label "expected failed check"@en ;
+  rdfs:domain mf:ManifestEntry ;
+  rdfs:range earl:TestRequirement ;
+  rdfs:isDefinedBy <https://ns.cascadeprotocol.org/bridge/v1-draft#> .
+
+bridge:failedCheck a owl:ObjectProperty ;
+  rdfs:label "failed check"@en ;
+  rdfs:domain earl:TestResult ;
+  rdfs:range earl:TestRequirement ;
+  rdfs:isDefinedBy <https://ns.cascadeprotocol.org/bridge/v1-draft#> .
+
 bridge:conversion a owl:ObjectProperty ;
   rdfs:label "conversion"@en ;
   rdfs:isDefinedBy <https://ns.cascadeprotocol.org/bridge/v1-draft#> .
@@ -469,6 +504,16 @@ bridge:dataset a owl:ObjectProperty ;
 
 bridge:expectedGraph a owl:ObjectProperty ;
   rdfs:label "expected graph"@en ;
+  rdfs:isDefinedBy <https://ns.cascadeprotocol.org/bridge/v1-draft#> .
+
+bridge:expectedFindings a owl:ObjectProperty ;
+  rdfs:label "expected findings"@en ;
+  rdfs:comment "The Turtle graph of the findings a convert call of a library test must return."@en ;
+  rdfs:isDefinedBy <https://ns.cascadeprotocol.org/bridge/v1-draft#> .
+
+bridge:expectedFindingRows a owl:ObjectProperty ;
+  rdfs:label "expected finding rows"@en ;
+  rdfs:comment "A tab-separated file of the findings a conversion of the test's input must write, one line each; adapter/fixtures/README.md says how it is written."@en ;
   rdfs:isDefinedBy <https://ns.cascadeprotocol.org/bridge/v1-draft#> .
 
 bridge:recordsProcessedCount a owl:DatatypeProperty ;
@@ -603,6 +648,11 @@ bridge:suppliedFacts a owl:ObjectProperty ;
 bridge:graphFormat a owl:DatatypeProperty ;
   rdfs:label "graph format"@en ;
   rdfs:range xsd:string ;
+  rdfs:isDefinedBy <https://ns.cascadeprotocol.org/bridge/v1-draft#> .
+
+bridge:asksForFindings a owl:DatatypeProperty ;
+  rdfs:label "asks for findings"@en ;
+  rdfs:range xsd:boolean ;
   rdfs:isDefinedBy <https://ns.cascadeprotocol.org/bridge/v1-draft#> .
 
 bridge:expectedAnswer a owl:DatatypeProperty ;

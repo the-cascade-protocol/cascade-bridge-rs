@@ -39,14 +39,13 @@ cargo clippy --locked -p cascade-bridge-wasm --target wasm32-unknown-unknown -- 
 sh package/build.sh
 cargo test --locked
 cargo test --locked -p cascade-bridge-cli --test node_host -- --include-ignored
+cargo test --locked -p cascade-bridge --lib given_the_specification_s_ -- --include-ignored
 node --test package/tests/
 ```
 
 `cargo fmt --all` fixes formatting. `sh package/build.sh` builds the WebAssembly package into `package/dist`, which the
 `node_host` test and the Node tests load; `cargo test` never builds or installs anything, so build first.
-`sh package/build.sh --fast` skips the slow optimisation, and is what the `compatibility` check uses. The
-tests that read the specification's or the vocabulary's files (`specification_vector.rs`, the lift, naming and
-versioning vectors) also run with `--include-ignored` where those are checked out beside this repository.
+`sh package/build.sh --fast` skips the slow optimisation, and is what the `compatibility` check uses.
 
 ## What a pull request must pass
 
@@ -54,7 +53,7 @@ All of these must be green before a merge. Their names are required status check
 request.
 
 - **`tests, format and lints`**: `cargo fmt --check`, clippy for the host and for WebAssembly with warnings as errors,
-  `cargo test`, and a check that the conformance this repository holds matches the ccda adapter's.
+  and `cargo test`.
 - **`compatibility`**: builds the package, runs the specification's compatibility tool with your pull request and the
   counterparts it names, runs the test suites and the Node tests, type-checks the package's TypeScript consumer, and
   fails when a shipped adapter query falls back to stock Oxigraph.
