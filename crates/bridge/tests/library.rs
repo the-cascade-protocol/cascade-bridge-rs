@@ -553,17 +553,13 @@ mod counting_what_a_document_held_that_the_adapter_does_not_carry {
       "@type": "bridge:Envelope",
       "bridge:docRootMemberName": "resourceType",
       "bridge:docRootMemberValue": "Bundle",
-      "bridge:jsonPathOfEachRecord": "$.entry[*]",
-      "bridge:pathOfContentInRecord": "/resource",
-      "bridge:pathOfRecordKindBelowContent": "/resourceType"
+      "bridge:jsonPathOfEachRecord": "$.entry[*]"
     },
     {
       "@id": "#resource",
       "@type": "bridge:Envelope",
       "bridge:docRootMemberName": "resourceType",
-      "bridge:jsonPathOfEachRecord": "$",
-      "bridge:pathOfContentInRecord": "",
-      "bridge:pathOfRecordKindBelowContent": "/resourceType"
+      "bridge:jsonPathOfEachRecord": "$"
     }
   ]
 }"##;
