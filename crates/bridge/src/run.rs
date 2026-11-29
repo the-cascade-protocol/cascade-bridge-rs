@@ -13,6 +13,7 @@ use crate::survey::{Seen, Survey};
 use crate::syntax::{Addresses, Respelling, Syntax};
 use crate::terms::SCHEMA_ENCODING_FORMAT;
 use crate::validate::json_schema::JsonSchema;
+use crate::validate::xsd::Xsd;
 use crate::validate::Schema;
 use crate::vocabulary::Vocabulary;
 use oxigraph::model::Quad;
@@ -103,6 +104,11 @@ impl Prepared {
     /// The adapter's own source schema, where it is a JSON Schema the adapter was loaded with.
     pub(crate) fn json_source_schema(&self) -> Option<&JsonSchema> {
         self.source_schema(None)?.json()
+    }
+
+    /// The adapter's own source schema, where it is an XML Schema the adapter was loaded with.
+    pub(crate) fn xml_source_schema(&self) -> Option<&Xsd> {
+        self.source_schema(None)?.xml()
     }
 
     fn named_envelope(&self, iri: &str) -> Result<usize> {

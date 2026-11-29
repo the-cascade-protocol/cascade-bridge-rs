@@ -169,7 +169,7 @@ export interface NotCarriedRow {
   place: string;
   /** The nodes at the place over the whole document. */
   count: number;
-  /** The JSON Pointer of the first of them. */
+  /** The address of the first of them: a JSON Pointer, or an XPath for XML. */
   first: string;
 }
 

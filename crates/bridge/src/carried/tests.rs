@@ -174,8 +174,8 @@ fn counted_xml(list: &str, document: &str) -> Vec<(String, usize, String)> {
     ]));
     let schema = xsd::compile(&format!("{ROOT}schema.xsd"), &files).expect("the schema");
     let stating = ["*/templateId/@root".to_owned()];
-    let carried = Carried::read(&files, &format!("{ROOT}carried.txt"), &stating, None)
-        .expect("the list");
+    let carried =
+        Carried::read(&files, &format!("{ROOT}carried.txt"), &stating, None).expect("the list");
     carried
         .not_carried_xml(&schema, document)
         .expect("a well-formed document")
@@ -716,10 +716,7 @@ PQ/@value
             );
             let lines = "Second/code/@code\n*/templateId/@extension\n";
             assert_eq!(
-                counted_xml(
-                    &format!("First = 1.1\nSecond = 1.2\n{lines}"),
-                    &document
-                ),
+                counted_xml(&format!("First = 1.1\nSecond = 1.2\n{lines}"), &document),
                 rows(&[("First/title", 1, "/section/title")])
             );
             assert_eq!(

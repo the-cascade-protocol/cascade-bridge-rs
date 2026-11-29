@@ -580,9 +580,9 @@ mod converting_a_document {
 
 /// Counting what a document held that the adapter does not carry · ConvertOptions::not_carried, Conversion::not_carried_rows()
 ///
-/// A JSON adapter that names a list of the fields it carries can count, for a document, each place
-/// the list does not carry, over the whole document. An adapter with no list, or one of XML, counts
-/// nothing, and asking is never an error.
+/// An adapter that names a list of the fields it carries can count, for a document, each place the
+/// list does not carry, over the whole document. An adapter with no list counts nothing, and asking
+/// is never an error.
 mod counting_what_a_document_held_that_the_adapter_does_not_carry {
     use super::*;
 
@@ -778,7 +778,7 @@ Annotation/text
     }
 
     #[test]
-    fn returns_no_rows_for_an_xml_adapter_that_names_a_list() {
+    fn counts_each_place_of_an_xml_document_by_the_types_of_its_xml_schema() {
         let mut files = tiny_to_load();
         let crate_file = String::from_utf8(files["ro-crate-metadata.json"].clone())
             .expect("the crate")
@@ -788,10 +788,18 @@ Annotation/text
                 1,
             );
         files.insert("ro-crate-metadata.json".to_owned(), crate_file.into_bytes());
-        files.insert("carried.txt".to_owned(), b"item/title\n".to_vec());
+        files.insert("carried.txt".to_owned(), b"itemType/title\n".to_vec());
         let loaded = load(&files, &vocabulary());
-        let two = fixture("fixtures/in/two.xml");
-        assert!(converted(&loaded, &two, true).not_carried_rows().is_none());
+        assert_eq!(
+            counted(
+                &loaded,
+                r#"<item id="1"><title>First</title><note>a</note><note>b</note></item>"#
+            ),
+            rows(&[
+                ("itemType/@id", 1, "/item/@id"),
+                ("itemType/note", 2, "/item/note"),
+            ])
+        );
     }
 }
 

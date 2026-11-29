@@ -4,8 +4,8 @@ use cascade_bridge::oxrdf::Term;
 use cascade_bridge::oxrdfio::{self, RdfFormat};
 use common::{
     a_folder_of_three_documents, an_adapter_with_a_list, an_xml_adapter_with_a_list, canonical,
-    canonical_lines, copied_to, map_of, names, outcomes, owing_a_title, quads,
-    read_at_its_own_iri, results, scratch, tiny, tiny_without_accounting, vocabularies,
+    canonical_lines, copied_to, map_of, names, outcomes, owing_a_title, quads, read_at_its_own_iri,
+    results, scratch, tiny, tiny_without_accounting, vocabularies,
     A_DOCUMENT_THE_LIST_LEAVES_SOME_OF, BASE, COVERAGE_OF_AN_ADAPTER_WITH_A_LIST,
     COVERAGE_OF_AN_XML_ADAPTER_WITH_A_LIST, MAX_LENGTH, NOT_CARRIED_OF_A_DOCUMENT,
 };

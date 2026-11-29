@@ -282,20 +282,17 @@ impl Loaded {
                 "the adapter names no list of carried fields (bridge:carriedFields)",
             ));
         };
-        if self.prepared.syntax == Syntax::Xml {
-            return Err(Error::adapter(
-                "coverage reads the types of a JSON Schema; an XML Schema's types are not read yet",
-            ));
-        }
         if self.adapter.source_schema.is_none() {
             return Err(Error::adapter(
                 "the adapter names no source schema (bridge:sourceSchema)",
             ));
         }
-        let types = carried
-            .types()
-            .ok_or_else(|| Error::adapter("the adapter was loaded without its source schema"))?;
-        Ok(carried.coverage(types))
+        let unloaded = || Error::adapter("the adapter was loaded without its source schema");
+        if self.prepared.syntax == Syntax::Xml {
+            let xsd = self.prepared.xml_source_schema().ok_or_else(unloaded)?;
+            return Ok(carried.coverage(carried.xml_types(xsd)));
+        }
+        Ok(carried.coverage(carried.types().ok_or_else(unloaded)?))
     }
 
     pub fn convert(&self, document: &Document<'_>) -> Result<Conversion> {
@@ -329,25 +326,29 @@ impl Loaded {
         Ok(conversion)
     }
 
-    /// Each place of a JSON document the adapter's list does not carry, where the options ask and
-    /// the adapter has a list and the types of a JSON Schema to read it by.
+    /// Each place of a document the adapter's list does not carry, where the options ask and the
+    /// adapter has a list and a source schema to type the document's nodes by.
     fn not_carried(
         &self,
         document: &Document<'_>,
         options: ConvertOptions,
         profile: &Profile,
     ) -> Result<Option<Vec<NotCarried>>> {
+        let xsd = self.prepared.xml_source_schema();
         let Some(carried) = self
             .carried
             .as_ref()
-            .filter(|carried| options.not_carried && carried.types().is_some())
+            .filter(|carried| options.not_carried && (carried.types().is_some() || xsd.is_some()))
         else {
             return Ok(None);
         };
         let rows = profile
             .during(Stage::NotCarried, || -> Result<Vec<NotCarried>> {
                 let text = self.prepared.syntax.decode(document.bytes)?;
-                Ok(carried.not_carried(&json::parse(&text)?))
+                match xsd {
+                    Some(xsd) => carried.not_carried_xml(xsd, &text),
+                    None => Ok(carried.not_carried(&json::parse(&text)?)),
+                }
             })
             .explained_by(ErrorKind::Document)?;
         match profile.watch.outgrown_by_its_end() {

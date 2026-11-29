@@ -144,9 +144,10 @@ const XML_LISTING_SCHEMA: &str = r#"<xs:schema xmlns:xs="http://www.w3.org/2001/
   <xs:complexType name="II">
     <xs:attribute name="root" type="xs:string"/><xs:attribute name="extension" type="xs:string"/>
   </xs:complexType>
-  <xs:complexType name="CD">
+  <xs:complexType name="ANY" abstract="true"/>
+  <xs:complexType name="CD"><xs:complexContent><xs:extension base="ANY">
     <xs:attribute name="code" type="xs:string"/><xs:attribute name="codeSystem" type="xs:string"/>
-  </xs:complexType>
+  </xs:extension></xs:complexContent></xs:complexType>
   <xs:complexType name="POCD_MT000040.Section"><xs:sequence>
     <xs:element name="templateId" type="II" minOccurs="0" maxOccurs="unbounded"/>
     <xs:element name="code" type="CD" minOccurs="0"/>
@@ -159,12 +160,13 @@ const XML_LISTING_SCHEMA: &str = r#"<xs:schema xmlns:xs="http://www.w3.org/2001/
   <xs:complexType name="POCD_MT000040.Act"><xs:sequence>
     <xs:element name="templateId" type="II" minOccurs="0" maxOccurs="unbounded"/>
     <xs:element name="code" type="CD"/>
+    <xs:element name="value" type="ANY" minOccurs="0"/>
   </xs:sequence><xs:attribute name="moodCode" type="xs:string"/></xs:complexType>
 </xs:schema>"#;
 
 /// An XML adapter whose list names two templates by their ids, one whose lines fit two schema
-/// types, leaves out fields of the types it reads, has no line of a type a node can state, and
-/// names a field its schema does not define.
+/// types, leaves out fields of the types it reads, reaches a field of a type derived from the one
+/// declared, has no line of a type a node can state, and names a field its schema does not define.
 pub fn an_xml_adapter_with_a_list(to: &Path) {
     let crate_text = LISTING_CRATE
         .replace(
@@ -194,6 +196,7 @@ POCD_MT000040.Section/code/@code
 POCD_MT000040.Section/entry
 ConcernAct/code/@code
 ConcernAct/@moodCode
+ConcernAct/value/@code
 ConcernAct/statusCode
 Note/code/@code
 ",
@@ -209,9 +212,9 @@ not-carried\tConcernAct/code/@codeSystem\tstring\t
 not-carried\tNote/code/@codeSystem\tstring\t
 not-carried\tPOCD_MT000040.Section/code/@codeSystem\tstring\t
 not-carried\tPOCD_MT000040.Section/entry/@typeCode\tstring\t
-not-carried\tPOCD_MT000040.Section/entry/act\tPOCD_MT000040.Act\t4
+not-carried\tPOCD_MT000040.Section/entry/act\tPOCD_MT000040.Act\t5
 not-carried\tPOCD_MT000040.Section/title\tstring\t
-type-not-named\tPOCD_MT000040.Act\tPOCD_MT000040.Act\t4
+type-not-named\tPOCD_MT000040.Act\tPOCD_MT000040.Act\t5
 not-in-schema\tConcernAct/statusCode\t\t
 ";
 
