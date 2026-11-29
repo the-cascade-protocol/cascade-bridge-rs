@@ -1,35 +1,28 @@
 use crate::annotation::SelectorType;
 use crate::error::Result;
 use crate::terms::{
-    CASCADE_OCCURRENCE_COUNT, OA_ANNOTATION, OA_HAS_BODY, OA_HAS_SELECTOR, OA_HAS_TARGET,
-    OA_MOTIVATED_BY, OA_REFINED_BY, RDF_TYPE, RDF_VALUE, SH_FOCUS_NODE, SH_INFO, SH_RESULT_PATH,
-    SH_RESULT_SEVERITY, SH_VALUE,
+    OA_ANNOTATION, OA_HAS_BODY, OA_HAS_SELECTOR, OA_HAS_TARGET, OA_MOTIVATED_BY, OA_REFINED_BY,
+    RDF_TYPE, RDF_VALUE, SH_FOCUS_NODE, SH_RESULT_PATH, SH_RESULT_SEVERITY, SH_VALUE,
 };
-use crate::validate::names_a_schema_rule;
 use oxrdf::vocab::xsd;
 use oxrdf::{BlankNode, GraphName, Literal, NamedNode, NamedOrBlankNode, Quad, Term};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::{self, Write as _};
 
 const COLUMNS: [&str; 4] = ["?body", "?record", "?at", "?value"];
-const COUNT_COLUMN: &str = "?count";
 
 /// What a finding says besides its row, and what a row therefore does not hold: the
 /// Bridge's own structure of a finding, and the two things a test about it is told apart by.
-const BESIDE_THE_ROW: [&str; 9] = [
+const BESIDE_THE_ROW: [&str; 8] = [
     RDF_TYPE,
     OA_HAS_TARGET,
     OA_HAS_BODY,
     OA_MOTIVATED_BY,
     SH_RESULT_SEVERITY,
     SH_VALUE,
-    CASCADE_OCCURRENCE_COUNT,
     SH_RESULT_PATH,
     SH_FOCUS_NODE,
 ];
-
-const SHACL: &str = "http://www.w3.org/ns/shacl#";
-const BRIDGE: &str = "https://ns.cascadeprotocol.org/bridge/v1-draft#";
 
 /// A finding's `sh:value`, as the term it is: a plain string never equals a typed one, an
 /// integer a string, or an IRI a literal.
@@ -92,7 +85,6 @@ pub(crate) struct Row {
     pub(crate) record: String,
     pub(crate) at: Option<String>,
     pub(crate) value: Option<Value>,
-    pub(crate) count: Option<u64>,
 }
 
 impl fmt::Display for Row {
@@ -111,7 +103,6 @@ impl Row {
         let parts: Vec<String> = [
             self.at.as_ref().map(|at| format!("within {at:?}")),
             self.value.as_ref().map(|value| format!("value {value}")),
-            self.count.map(|count| format!("count {count}")),
         ]
         .into_iter()
         .flatten()
@@ -127,8 +118,7 @@ pub(crate) struct Finding {
     pub(crate) severity: Option<String>,
     pub(crate) path: Option<String>,
     pub(crate) focus: Option<String>,
-    /// What it says that a row cannot hold: each predicate beyond [`BESIDE_THE_ROW`], and
-    /// the severity where it is said more than once.
+    /// What it says that a row cannot hold: each predicate beyond [`BESIDE_THE_ROW`].
     pub(crate) beyond: Vec<String>,
     pub(crate) row: std::result::Result<Row, String>,
 }
@@ -229,9 +219,6 @@ fn finding(description: &Description<'_>, annotation: &Term) -> Finding {
             beyond.push((*predicate).to_owned());
         }
     }
-    if said(SH_RESULT_SEVERITY).len() > 1 {
-        beyond.push(SH_RESULT_SEVERITY.to_owned());
-    }
     Finding {
         beyond,
         body: kept(OA_HAS_BODY).unwrap_or_default(),
@@ -261,43 +248,18 @@ fn row_of(description: &Description<'_>, annotation: &Term) -> std::result::Resu
     let value = at_most_one(&said(annotation, SH_VALUE), "sh:value")?
         .map(Value::of)
         .transpose()?;
-    let count = match at_most_one(
-        &said(annotation, CASCADE_OCCURRENCE_COUNT),
-        "cascade:occurrenceCount",
-    )?
-    .map(text)
-    {
-        None => None,
-        Some(written) => Some(
-            written
-                .parse::<u64>()
-                .map_err(|_| format!("its cascade:occurrenceCount {written:?} is no count"))?,
-        ),
-    }
-    .filter(|count| *count != 1);
     Ok(Row {
         body,
         record,
         at,
         value,
-        count,
     })
-}
-
-/// Whether the Bridge itself, and no adapter's findings query, writes findings of the body.
-fn written_by_the_bridge(body: &str) -> bool {
-    body.starts_with(SHACL) || body.starts_with(BRIDGE) || names_a_schema_rule(body)
 }
 
 /// The rows of findings, each finding sayable as one; otherwise why not. A finding is
 /// sayable only where nothing it says goes uncompared: a row holds no predicate beyond
-/// [`BESIDE_THE_ROW`], and no severity but the one its body declares (`declared`, by the
-/// concepts of the adapter's gap scheme, else `sh:Info`) for a finding a findings query or
-/// the gap scheme writes.
-pub(crate) fn rows_of(
-    findings: &[Finding],
-    declared: &HashMap<String, String>,
-) -> std::result::Result<Vec<Row>, String> {
+/// [`BESIDE_THE_ROW`].
+pub(crate) fn rows_of(findings: &[Finding]) -> std::result::Result<Vec<Row>, String> {
     findings
         .iter()
         .map(|one| {
@@ -308,15 +270,6 @@ pub(crate) fn rows_of(
                     "{} carries <{predicate}>, which a row cannot hold",
                     this()
                 ));
-            }
-            if let Some(severity) = one.severity.as_deref().filter(|_| !written_by_the_bridge(&one.body)) {
-                let wanted = declared.get(&one.body).map_or(SH_INFO, String::as_str);
-                if severity != wanted {
-                    return Err(format!(
-                        "{} is at <{severity}>, where its body declares <{wanted}>; a row cannot hold a severity other than the one its body declares",
-                        this()
-                    ));
-                }
             }
             Ok(row)
         })
@@ -357,14 +310,6 @@ pub(crate) fn as_findings(rows: &[Row], selectors: SelectorType) -> Result<Vec<Q
         quads.push(about(&annotation, OA_HAS_BODY, body)?);
         if let Some(value) = &row.value {
             quads.push(about(&annotation, SH_VALUE, value.term()?)?);
-        }
-        if let Some(count) = row.count {
-            let count = Literal::new_typed_literal(count.to_string(), xsd::INTEGER);
-            quads.push(about(
-                &annotation,
-                CASCADE_OCCURRENCE_COUNT,
-                Term::from(count),
-            )?);
         }
     }
     Ok(quads)
@@ -506,12 +451,8 @@ fn escaped(text: &str) -> String {
     cell
 }
 
-fn header(with_count: bool) -> String {
-    let mut columns = COLUMNS.to_vec();
-    if with_count {
-        columns.push(COUNT_COLUMN);
-    }
-    columns.join("\t")
+fn header() -> String {
+    COLUMNS.join("\t")
 }
 
 /// The rows a file holds; otherwise the line that cannot be read and why.
@@ -520,14 +461,13 @@ pub(crate) fn parse(text: &str) -> std::result::Result<Vec<Row>, String> {
         .split('\n')
         .map(|line| line.strip_suffix('\r').unwrap_or(line));
     let first = lines.next().unwrap_or_default();
-    let with_count = first == header(true);
-    if !with_count && first != header(false) {
+    if first != header() {
         return Err(format!(
-            "line 1 is {first:?}, where the header is {:?}, with {COUNT_COLUMN:?} after it where a row says a count",
-            header(false)
+            "line 1 is {first:?}, where the header is {:?}",
+            header()
         ));
     }
-    let width = COLUMNS.len() + usize::from(with_count);
+    let width = COLUMNS.len();
     let mut lines: Vec<(usize, &str)> = lines.enumerate().map(|(n, line)| (n + 2, line)).collect();
     if lines.last().is_some_and(|(_, last)| last.is_empty()) {
         lines.pop();
@@ -552,17 +492,6 @@ pub(crate) fn parse(text: &str) -> std::result::Result<Vec<Row>, String> {
                     unescaped(cell).map(Some).map_err(said)
                 }
             };
-            let count = match cells.get(4).copied().unwrap_or_default() {
-                "" => None,
-                written => Some(
-                    written
-                        .parse::<u64>()
-                        .ok()
-                        .filter(|count| *count > 0 && written.chars().all(|c| c.is_ascii_digit()))
-                        .ok_or_else(|| said(format!("{written:?} is no count")))?,
-                ),
-            }
-            .filter(|count| *count != 1);
             Ok(Row {
                 body: body.to_owned(),
                 record: unescaped(cells[1]).map_err(said)?,
@@ -572,7 +501,6 @@ pub(crate) fn parse(text: &str) -> std::result::Result<Vec<Row>, String> {
                     .map(value_of_cell)
                     .transpose()
                     .map_err(said)?,
-                count,
             })
         })
         .collect()
@@ -582,8 +510,7 @@ pub(crate) fn parse(text: &str) -> std::result::Result<Vec<Row>, String> {
 pub(crate) fn write(rows: &[Row]) -> String {
     let mut sorted = rows.to_vec();
     sorted.sort();
-    let with_count = sorted.iter().any(|row| row.count.is_some());
-    let mut file = header(with_count);
+    let mut file = header();
     file.push('\n');
     for row in &sorted {
         let _ = write!(
@@ -594,13 +521,6 @@ pub(crate) fn write(rows: &[Row]) -> String {
             row.at.as_deref().map(escaped).unwrap_or_default(),
             row.value.as_ref().map(Value::to_string).unwrap_or_default()
         );
-        if with_count {
-            let _ = write!(
-                file,
-                "\t{}",
-                row.count.map(|c| c.to_string()).unwrap_or_default()
-            );
-        }
         file.push('\n');
     }
     file
@@ -689,13 +609,12 @@ impl Difference {
 mod tests {
     use super::{difference, parse, write, Row, Value};
 
-    fn row(record: &str, at: Option<&str>, value: Option<&str>, count: Option<u64>) -> Row {
+    fn row(record: &str, at: Option<&str>, value: Option<&str>) -> Row {
         Row {
             body: "urn:example:gap".to_owned(),
             record: record.to_owned(),
             at: at.map(str::to_owned),
             value: value.map(|text| Value::Plain(text.to_owned())),
-            count,
         }
     }
 
@@ -739,7 +658,6 @@ mod tests {
                         "record": row.record,
                         "at": row.at,
                         "value": value,
-                        "count": row.count,
                     })
                 };
                 let mut wrong = Vec::new();
@@ -779,15 +697,14 @@ mod tests {
             #[test]
             fn reads_back_every_row_it_writes_whatever_the_characters_of_its_cells() {
                 let rows = vec![
-                    row("", None, None, None),
+                    row("", None, None),
                     row(
                         "/a",
                         Some("b[1]"),
                         Some("a \"quoted\"\tvalue\nof \\ two lines\r"),
-                        Some(3),
                     ),
-                    row("/a", None, Some(""), None),
-                    row("/ünï/😀", Some("x"), None, Some(2)),
+                    row("/a", None, Some("")),
+                    row("/ünï/😀", Some("x"), None),
                 ];
                 let mut sorted = rows.clone();
                 sorted.sort();
@@ -813,7 +730,7 @@ mod tests {
                     .iter()
                     .map(|value| Row {
                         value: Some(value.clone()),
-                        ..row("/a", None, None, None)
+                        ..row("/a", None, None)
                     })
                     .collect();
                 let mut sorted = rows.clone();
@@ -837,16 +754,10 @@ mod tests {
             }
 
             #[test]
-            fn writes_a_count_column_only_where_a_row_has_a_count() {
-                let plain = write(&[row("/a", None, None, None)]);
+            fn writes_a_row_whose_last_cells_are_empty_with_their_tabs() {
                 assert_eq!(
-                    plain,
+                    write(&[row("/a", None, None)]),
                     "?body\t?record\t?at\t?value\n<urn:example:gap>\t\"/a\"\t\t\n"
-                );
-                let counted = write(&[row("/a", None, None, Some(2))]);
-                assert!(
-                    counted.starts_with("?body\t?record\t?at\t?value\t?count\n"),
-                    "{counted}"
                 );
             }
 
@@ -855,7 +766,7 @@ mod tests {
                 let rows =
                     parse("?body\t?record\t?at\t?value\n<urn:example:gap>\t\"/a\"\t\t\"\"\n")
                         .expect("one row");
-                assert_eq!(rows, [row("/a", None, Some(""), None)]);
+                assert_eq!(rows, [row("/a", None, Some(""))]);
             }
 
             #[test]
@@ -864,7 +775,7 @@ mod tests {
                 for (written, said) in [
                     ("", "line 1"),
                     ("?body\t?record\t?at\n", "line 1"),
-                    ("?body\t?record\t?at\t?value\t?count\t?more\n", "line 1"),
+                    ("?body\t?record\t?at\t?value\t?count\n", "line 1"),
                     (
                         &format!("{header}<urn:example:gap>\t\"/a\"\t\n") as &str,
                         "line 2 has 3 cell(s)",
@@ -901,10 +812,6 @@ mod tests {
                         &format!("{header}<urn:example:gap>\t\"/a\"\t\t6\n"),
                         "line 2: \"6\" is not a quoted string",
                     ),
-                    (
-                        "?body\t?record\t?at\t?value\t?count\n<urn:example:gap>\t\"/a\"\t\t\t0\n",
-                        "line 2: \"0\" is no count",
-                    ),
                 ] {
                     let refused = parse(written).expect_err(written);
                     assert!(refused.contains(said), "{written:?}: {refused}");
@@ -935,11 +842,6 @@ mod tests {
                         format!("{header}<urn:example:gap>\t\"/a\"\t\t\"1\"^^<int>\n"),
                         "line 2: ",
                     ),
-                    (
-                        "?body\t?record\t?at\t?value\t?count\n<urn:example:gap>\t\"/a\"\t\t\t18446744073709551616\n"
-                            .to_owned(),
-                        "line 2: \"18446744073709551616\" is no count",
-                    ),
                 ] {
                     let refused = parse(&written).expect_err(&written);
                     assert!(refused.contains(said), "{written:?}: {refused}");
@@ -965,8 +867,8 @@ mod tests {
 
             #[test]
             fn counts_a_row_written_twice_and_listed_once_as_one_extra() {
-                let once = [row("/a", None, None, None)];
-                let twice = [row("/a", None, None, None), row("/a", None, None, None)];
+                let once = [row("/a", None, None)];
+                let twice = [row("/a", None, None), row("/a", None, None)];
                 assert_eq!(difference(&once, &twice).extra, once);
                 assert!(difference(&once, &twice).missing.is_empty());
                 assert_eq!(difference(&twice, &once).missing, once);

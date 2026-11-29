@@ -358,12 +358,9 @@ pub(crate) fn about(
         }
     }
 
-    let mut severe: HashSet<&NamedOrBlankNode> = HashSet::new();
     let mut bodies: HashMap<&NamedOrBlankNode, Vec<&str>> = HashMap::new();
     for quad in &quads {
-        if quad.predicate.as_str() == SH_RESULT_SEVERITY {
-            severe.insert(&quad.subject);
-        } else if quad.predicate.as_str() == OA_HAS_BODY {
+        if quad.predicate.as_str() == OA_HAS_BODY {
             if let Term::NamedNode(body) = &quad.object {
                 bodies.entry(&quad.subject).or_default().push(body.as_str());
             }
@@ -376,7 +373,6 @@ pub(crate) fn about(
         .filter(|q| q.predicate.as_str() == RDF_TYPE)
         .filter(|q| matches!(&q.object, Term::NamedNode(n) if n.as_str() == OA_ANNOTATION))
         .map(|q| &q.subject)
-        .filter(|annotation| !severe.contains(annotation))
     {
         let severity = bodies
             .get(annotation)
@@ -396,7 +392,10 @@ pub(crate) fn about(
         let moved = matches!(&quad.subject, NamedOrBlankNode::BlankNode(node)
             if copied.contains(node) && !kept.contains(node))
             || retargeted(&quad);
-        if !moved {
+        // The severity is the gap concept's, written above: one a query wrote is not carried.
+        let its_own_severity =
+            quad.predicate.as_str() == SH_RESULT_SEVERITY && annotations.contains(&quad.subject);
+        if !moved && !its_own_severity {
             findings.push(quad);
         }
     }

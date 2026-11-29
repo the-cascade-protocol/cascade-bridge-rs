@@ -18,8 +18,7 @@ CONSTRUCT {
       oa:hasSelector [ a oa:XPathSelector ; rdf:value ?at ]
     ] ;
     oa:hasBody ex:noteHasNoTerm ;
-    oa:motivatedBy oa:classifying ;
-    sh:resultSeverity sh:Info .
+    oa:motivatedBy oa:classifying .
 }
 WHERE {
   {

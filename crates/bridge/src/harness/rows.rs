@@ -22,7 +22,7 @@ struct Case {
 }
 
 /// What the note query ends with, where a rewrite adds to the finding it constructs.
-const NOTE_FINDING_ENDS: &str = "sh:resultSeverity sh:Info .\n}";
+const NOTE_FINDING_ENDS: &str = "oa:motivatedBy oa:classifying .\n}";
 
 impl Case {
     fn of(input: &'static str, graph: &'static str) -> Self {
@@ -42,16 +42,7 @@ impl Case {
     fn the_note_finding_also(mut self, more: &str) -> Self {
         self.note_query.push((
             NOTE_FINDING_ENDS,
-            format!("sh:resultSeverity sh:Info ;\n    {more} .\n}}"),
-        ));
-        self
-    }
-
-    /// The note query constructs its finding at `severity`.
-    fn the_note_finding_at(mut self, severity: &str) -> Self {
-        self.note_query.push((
-            NOTE_FINDING_ENDS,
-            format!("sh:resultSeverity sh:{severity} .\n}}"),
+            format!("oa:motivatedBy oa:classifying ;\n    {more} .\n}}"),
         ));
         self
     }
@@ -71,15 +62,6 @@ impl Case {
         self.files.push((
             "fixtures/findings/subject.tsv",
             format!("?body\t?record\t?at\t?value\n{}", lines(rows)),
-        ));
-        self
-    }
-
-    fn counted_rows(mut self, rows: &[&str]) -> Self {
-        self.result = "bridge:expectedFindingRows <findings/subject.tsv>".to_owned();
-        self.files.push((
-            "fixtures/findings/subject.tsv",
-            format!("?body\t?record\t?at\t?value\t?count\n{}", lines(rows)),
         ));
         self
     }
@@ -247,38 +229,38 @@ mod tests {
                         "/catalog/item[1]",
                         "",
                         "",
-                    ) + "\t",
+                    ),
                     row(
                         &format!("{CATALOG}noteHasNoTerm"),
                         "/catalog/item[1]",
                         "note[1]",
                         "",
-                    ) + "\t",
+                    ),
                     row(
                         &format!("{CATALOG}noteHasNoTerm"),
                         "/catalog/item[1]",
                         "note[2]",
                         "",
-                    ) + "\t",
-                    once.clone() + "\t",
+                    ),
+                    once.clone(),
                 ];
                 let result = Case::of("order.xml", "order.ttl")
-                    .counted_rows(&borrowed(&rows))
+                    .rows(&borrowed(&rows))
                     .judged();
                 assert_eq!(result.outcome, Outcome::Passed, "{}", said(&result));
 
                 let mut once_too_few = rows.to_vec();
                 once_too_few.remove(3);
                 let result = Case::of("order.xml", "order.ttl")
-                    .counted_rows(&borrowed(&once_too_few))
+                    .rows(&borrowed(&once_too_few))
                     .judged();
                 assert_eq!(result.outcome, Outcome::Failed, "{}", said(&result));
                 assert!(said(&result).contains("extra row"), "{}", said(&result));
 
                 let mut twice = rows.to_vec();
-                twice.push(once + "\t");
+                twice.push(once);
                 let result = Case::of("order.xml", "order.ttl")
-                    .counted_rows(&borrowed(&twice))
+                    .rows(&borrowed(&twice))
                     .judged();
                 assert_eq!(result.outcome, Outcome::Failed, "{}", said(&result));
                 assert!(
@@ -377,17 +359,6 @@ mod tests {
             }
 
             #[test]
-            fn reads_a_count_cell_of_one_as_no_count() {
-                let rows: Vec<String> = the_rows_of_two()
-                    .into_iter()
-                    .zip(["\t", "\t1", "\t"])
-                    .map(|(row, count)| format!("{row}{count}"))
-                    .collect();
-                let result = two().counted_rows(&borrowed(&rows)).judged();
-                assert_eq!(result.outcome, Outcome::Passed, "{}", said(&result));
-            }
-
-            #[test]
             fn compares_no_findings_where_the_test_names_no_rows() {
                 for case in [two(), Case::of("order.xml", "order.ttl")] {
                     let result = case.judged();
@@ -436,24 +407,6 @@ mod tests {
                     "findings not compared",
                     &format!("<{CATALOG}noteHasNoTerm>"),
                     &format!("<{SHACL}resultMessage>"),
-                    "a row cannot hold",
-                ] {
-                    assert!(said(&result).contains(named), "{named}: {}", said(&result));
-                }
-            }
-
-            #[test]
-            fn refuses_to_compare_a_finding_at_a_severity_other_than_the_one_its_body_declares() {
-                let result = two()
-                    .the_note_finding_at("Warning")
-                    .rows(&borrowed(&the_rows_of_two()))
-                    .judged();
-                assert_eq!(result.outcome, Outcome::Failed, "{}", said(&result));
-                for named in [
-                    "findings not compared",
-                    &format!("<{CATALOG}noteHasNoTerm>"),
-                    &format!("<{SHACL}Warning>"),
-                    &format!("<{SHACL}Info>"),
                     "a row cannot hold",
                 ] {
                     assert!(said(&result).contains(named), "{named}: {}", said(&result));

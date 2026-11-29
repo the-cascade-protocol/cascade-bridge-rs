@@ -113,7 +113,6 @@ terms! {
     BRIDGE_SAME_RECORD = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "sameRecord";
 
     CASCADE_SERVER_BASE_URL = "https://ns.cascadeprotocol.org/cascade#", "serverBaseUrl";
-    CASCADE_OCCURRENCE_COUNT = "https://ns.cascadeprotocol.org/cascade#", "occurrenceCount";
 
     PROV_SPECIALIZATION_OF = "http://www.w3.org/ns/prov#", "specializationOf";
     PROV_ENTITY = "http://www.w3.org/ns/prov#", "Entity";
