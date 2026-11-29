@@ -593,7 +593,8 @@ mod tests {
             }
         }
 
-        mod given_a_version_written_twice_in_one_document {
+        /// given the specification's one-version-a-record vector
+        mod given_the_specification_s_one_version_a_record_vector {
             use super::*;
 
             #[test]
@@ -619,6 +620,10 @@ mod tests {
                         "[local-name()='entry' and namespace-uri()='urn:hl7-org:v3'][1]"
                     )));
             }
+        }
+
+        mod given_a_version_written_twice_in_one_document {
+            use super::*;
 
             /// finds a dropped arrival's selector when the selector node is named
             #[test]

@@ -68,7 +68,7 @@ jobs:
           tool: cargo-nextest@0.9.149
       - run: cargo nextest run --locked --profile ci
         working-directory: ${{ github.event.repository.name }}
-      - run: cargo nextest run --locked --profile ci-hosts -p cascade-bridge-cli -p cascade-bridge --lib --test node_host --test specification_vector --run-ignored all -E 'binary(node_host) | binary(specification_vector) | test(/given_the_specification_s_|says_about_each_version_it_drops_which/)'
+      - run: cargo nextest run --locked --profile ci-hosts -p cascade-bridge-cli -p cascade-bridge --lib --test node_host --test specification_vector --run-ignored all -E 'binary(node_host) | binary(specification_vector) | test(~given_the_specification_s_)'
         if: ${{ !cancelled() }}
         working-directory: ${{ github.event.repository.name }}
       - run: node --test package/tests/
