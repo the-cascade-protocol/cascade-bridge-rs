@@ -14,7 +14,7 @@ const SCHEMA_RULE: &str = "https://www.w3.org/TR/xmlschema-1/#cvc-complex-type";
 /// on itself, with the files it reads.
 struct Case {
     input: &'static str,
-    graph: &'static str,
+    graph: Option<&'static str>,
     facts: bool,
     on_the_test: String,
     result: String,
@@ -29,7 +29,7 @@ impl Case {
     fn of(input: &'static str, graph: &'static str) -> Self {
         Self {
             input,
-            graph,
+            graph: Some(graph),
             facts: false,
             on_the_test: String::new(),
             result: String::new(),
@@ -54,6 +54,11 @@ impl Case {
             NOTE_FINDING_ENDS,
             format!("sh:resultSeverity sh:{severity} .\n}}"),
         ));
+        self
+    }
+
+    fn without_the_graph(mut self) -> Self {
+        self.graph = None;
         self
     }
 
@@ -104,14 +109,20 @@ impl Case {
         } else {
             ""
         };
-        let result = if self.result.is_empty() {
+        let named: Vec<String> = self
+            .graph
+            .map(|graph| format!("bridge:expectedGraph <expected/{graph}>"))
+            .into_iter()
+            .chain(Some(self.result.clone()).filter(|result| !result.is_empty()))
+            .collect();
+        let result = if named.is_empty() {
             String::new()
         } else {
-            format!(" ; {}", self.result)
+            format!(" ;\n  mf:result [ {} ]", named.join(" ; "))
         };
         let entry = format!(
-            "<#subject> a bridge:IsomorphicConversionTest ;\n  mf:name \"subject\" ;\n  {} mf:action [ bridge:input <in/{}> ; bridge:envelope <../ro-crate-metadata.json#envelope-catalog>{facts} ] ;\n  mf:result [ bridge:expectedGraph <expected/{}>{result} ] .\n",
-            self.on_the_test, self.input, self.graph
+            "<#subject> a bridge:IsomorphicConversionTest ;\n  mf:name \"subject\" ;\n  {} mf:action [ bridge:input <in/{}> ; bridge:envelope <../ro-crate-metadata.json#envelope-catalog>{facts} ]{result} .\n",
+            self.on_the_test, self.input
         );
         let mut resolver = Variant::of(tiny_with_vocabularies())
             .replacing_exactly(MANIFEST, ENTRIES, "mf:entries ( <#subject> )", 1)
@@ -472,6 +483,29 @@ mod tests {
                         said(&result)
                     );
                 }
+            }
+
+            #[test]
+            fn compares_no_graph_where_the_test_names_none() {
+                let result = two().without_the_graph().judged();
+                assert_eq!(result.outcome, Outcome::Passed, "{}", said(&result));
+                assert!(
+                    said(&result)
+                        .contains("graph not compared: the entry names no bridge:expectedGraph"),
+                    "{}",
+                    said(&result)
+                );
+            }
+
+            #[test]
+            fn still_compares_the_rows_of_a_test_that_names_no_graph() {
+                let rows = the_rows_of_two();
+                let result = two()
+                    .without_the_graph()
+                    .rows(&borrowed(&rows[..2]))
+                    .judged();
+                assert_eq!(result.outcome, Outcome::Failed, "{}", said(&result));
+                assert!(result.notes_failed, "{}", said(&result));
             }
 
             #[test]
