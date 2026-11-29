@@ -67,6 +67,30 @@ WHERE {{
     )
 }
 
+/// The variant with a document table query constructing `construct` once per record of the document.
+fn with_a_document_table(variant: Variant, construct: &str) -> Variant {
+    variant
+        .with(
+            "mapping/table.rq",
+            format!(
+                "PREFIX fx: <http://sparql.xyz/facade-x/ns/>
+PREFIX xyz: <http://sparql.xyz/facade-x/data/>
+PREFIX ex: <{EX}>
+CONSTRUCT {{ {construct} }} WHERE {{ ?item a fx:root, xyz:item ; xyz:id ?id }}"
+            ),
+        )
+        .replacing(
+            CRATE,
+            "\"bridge:detectQuery\": \"bridge:detectQuery\",",
+            "\"bridge:detectQuery\": \"bridge:detectQuery\",\n      \"bridge:documentTableQuery\": \"bridge:documentTableQuery\",",
+        )
+        .replacing(
+            CRATE,
+            "\"bridge:detectQuery\": { \"@id\": \"mapping/detect.rq\" },",
+            "\"bridge:detectQuery\": { \"@id\": \"mapping/detect.rq\" },\n      \"bridge:documentTableQuery\": { \"@id\": \"mapping/table.rq\" },",
+        )
+}
+
 mod tests {
     use super::*;
 
@@ -180,26 +204,10 @@ mod tests {
 
             #[test]
             fn loads_the_table_every_record_of_the_document_constructs_beside_each_record() {
-                let resolver = reading("?s ex:seen ?other .", "?holder ex:holds ?other .")
-                    .with(
-                        "mapping/table.rq",
-                        format!(
-                            "PREFIX fx: <http://sparql.xyz/facade-x/ns/>
-PREFIX xyz: <http://sparql.xyz/facade-x/data/>
-PREFIX ex: <{EX}>
-CONSTRUCT {{ [] ex:holds ?id }} WHERE {{ ?item a fx:root, xyz:item ; xyz:id ?id }}"
-                        ),
-                    )
-                    .replacing(
-                        CRATE,
-                        "\"bridge:detectQuery\": \"bridge:detectQuery\",",
-                        "\"bridge:detectQuery\": \"bridge:detectQuery\",\n      \"bridge:documentTableQuery\": \"bridge:documentTableQuery\",",
-                    )
-                    .replacing(
-                        CRATE,
-                        "\"bridge:detectQuery\": { \"@id\": \"mapping/detect.rq\" },",
-                        "\"bridge:detectQuery\": { \"@id\": \"mapping/detect.rq\" },\n      \"bridge:documentTableQuery\": { \"@id\": \"mapping/table.rq\" },",
-                    );
+                let resolver = with_a_document_table(
+                    reading("?s ex:seen ?other .", "?holder ex:holds ?other ."),
+                    "[] ex:holds ?id",
+                );
                 let quads = converted_with_facts(&resolver, "two.xml").quads;
                 for item in ["<urn:example:item:1>", "<urn:example:item:2>"] {
                     assert_eq!(
@@ -379,6 +387,39 @@ CONSTRUCT {{ [] ex:holds ?id }} WHERE {{ ?item a fx:root, xyz:item ; xyz:id ?id 
                     written,
                     BTreeSet::from([
                         "\"2026-01-01T00:00:00.000+01:00\"^^<http://www.w3.org/2001/XMLSchema#dateTime>"
+                            .to_owned()
+                    ])
+                );
+            }
+
+            /// keeps an arrival's last update out of the document's table
+            #[test]
+            fn keeps_an_arrival_s_last_update_out_of_the_document_s_table() {
+                let resolver = with_a_document_table(
+                    versioned()
+                        .replacing(
+                            "mapping/item.rq",
+                            "pav:version ?id .",
+                            "pav:version ?id ; pav:lastUpdateOn ?updated .",
+                        )
+                        .replacing(
+                            "mapping/item.rq",
+                            "rdf:_1 ?title . }",
+                            "rdf:_1 ?title . }
+  BIND(\"2026-01-01T00:00:00+01:00\"^^<http://www.w3.org/2001/XMLSchema#dateTime> AS ?updated)",
+                        ),
+                    "[] ex:holds \"2026-01-01T00:00:00.000+01:00\"",
+                );
+                let quads = converted_with_facts(&resolver, "two.xml").quads;
+                let carried: BTreeSet<String> = quads
+                    .iter()
+                    .filter(|quad| quad.predicate.as_str() == PAV_LAST_UPDATE_ON)
+                    .map(|quad| quad.object.to_string())
+                    .collect();
+                assert_eq!(
+                    carried,
+                    BTreeSet::from([
+                        "\"2026-01-01T00:00:00+01:00\"^^<http://www.w3.org/2001/XMLSchema#dateTime>"
                             .to_owned()
                     ])
                 );
