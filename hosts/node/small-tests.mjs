@@ -139,7 +139,8 @@ export function reportedWithoutRecord(document, { at = "", envelope, facts } = {
   return notesAt(conversion, at);
 }
 
-function notesAt(conversion, at) {
+// Exported for the helper's own test.
+export function notesAt(conversion, at) {
   const notes = {};
   for (const row of new TextDecoder().decode(conversion.findingRows).split("\n").slice(1)) {
     const [body, of, place, text] = row

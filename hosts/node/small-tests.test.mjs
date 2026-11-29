@@ -80,6 +80,16 @@ test("add puts XML at the end of the one element a path selects, and refuses a p
   assert.throws(() => helper.add(xml, "//other", "<x/>"), /selects no element/);
 });
 
+test("notesAt keeps both values of a note raised twice at one place, as a list, and one value as it was", () => {
+  const row = (value) => `"ccda:codeSystemNotMapped"\t\t\t"${value}"`;
+  const rows = (...values) => ({
+    findingRows: new TextEncoder().encode(["body\tof\tplace\ttext", ...values.map(row)].join("\n")),
+  });
+  assert.deepEqual(helper.notesAt(rows("1.2", "3.4"), "")[""], { "ccda:codeSystemNotMapped": ["1.2", "3.4"] });
+  assert.deepEqual(helper.notesAt(rows("1.2"), "")[""], { "ccda:codeSystemNotMapped": "1.2" });
+  assert.deepEqual(helper.notesAt(rows("1.2", "1.2"), "")[""], { "ccda:codeSystemNotMapped": "1.2" });
+});
+
 test("adapterRoot is the nearest folder above the start that holds ro-crate-metadata.json", () => {
   const root = mkdtempSync(join(tmpdir(), "adapter-"));
   writeFileSync(join(root, "ro-crate-metadata.json"), "{}");
