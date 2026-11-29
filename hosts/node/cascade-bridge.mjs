@@ -14,7 +14,7 @@ import { Adapter, describe, Survey, test } from "../../package/dist/node.js";
 import { at, complete, fileIri, Folder, iriOf, KINDS, METADATA, reason, Refusal } from "./host.mjs";
 
 const USAGE = `usage: cascade-bridge test <adapter-dir> [--vocabularies <directory>] [--earl <out.ttl>] [--datasets]
-       cascade-bridge convert <adapter-dir> <document> [--envelope <iri>] [--facts <file>] [--vocabularies <directory>] [--out <file>] [--findings <file>] [--finding-rows <file>] [--not-carried <file>] [--format turtle|ntriples] [--owed]
+       cascade-bridge convert <adapter-dir> <document> [--envelope <iri>] [--facts <file>] [--vocabularies <directory>] [--out <file>] [--findings <file>] [--finding-rows <file>] [--not-carried <file>] [--format turtle|ntriples]
        cascade-bridge survey <adapter-dir> <folder>
        cascade-bridge coverage <adapter-dir>
        cascade-bridge library <calls file> <results directory>

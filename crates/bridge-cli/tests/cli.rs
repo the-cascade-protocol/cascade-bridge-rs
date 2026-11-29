@@ -1855,7 +1855,7 @@ mod answering_a_calls_file {
             { "name": "convert", "calls": [
                 load_with_the_vocabulary(&["fixtures/"]),
                 { "convert": { "document": with_facts, "format": "ntriples",
-                    "findings": true, "census": true } },
+                    "findings": true } },
                 { "convert": { "document": with_facts, "format": "ntriples" } } ] }
         ] }));
         for file in [
