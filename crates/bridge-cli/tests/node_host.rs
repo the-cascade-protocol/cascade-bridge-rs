@@ -7,7 +7,8 @@ use cascade_bridge::oxrdfio::RdfFormat;
 use common::{
     a_folder_of_three_documents, an_adapter_with_a_list, canonical, canonical_lines, copied_to,
     map_of, names, outcomes, owing_a_title, read_at_its_own_iri, results, scratch, tiny,
-    tiny_without_accounting, vocabularies, BASE, COVERAGE_OF_AN_ADAPTER_WITH_A_LIST, MAX_LENGTH,
+    tiny_without_accounting, vocabularies, A_DOCUMENT_THE_LIST_LEAVES_SOME_OF, BASE,
+    COVERAGE_OF_AN_ADAPTER_WITH_A_LIST, MAX_LENGTH, NOT_CARRIED_OF_A_DOCUMENT,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -623,6 +624,44 @@ mod running_the_commands_on_node {
                 assert_eq!(
                     String::from_utf8_lossy(&output.stdout),
                     COVERAGE_OF_AN_ADAPTER_WITH_A_LIST
+                );
+            }
+        }
+    }
+
+    /// given an adapter with a list of carried fields and a document
+    mod given_an_adapter_with_a_list_and_a_document {
+        use super::*;
+
+        #[test]
+        fn writes_what_the_list_does_not_carry_with_convert_not_carried_as_the_native_command_does()
+        {
+            let adapter = scratch();
+            an_adapter_with_a_list(adapter.path());
+            let out = scratch();
+            let document = out.path().join("allergy.json");
+            std::fs::write(&document, A_DOCUMENT_THE_LIST_LEAVES_SOME_OF).expect("the document");
+            let adapter = adapter.path().to_string_lossy().into_owned();
+            let document = document.to_string_lossy().into_owned();
+            for (host, run) in [("native", native as fn(&[&str]) -> Output), ("node", node)] {
+                let rows = out.path().join(format!("{host}.tsv"));
+                let output = run(&[
+                    "convert",
+                    &adapter,
+                    &document,
+                    "--not-carried",
+                    &rows.to_string_lossy(),
+                ]);
+                assert_eq!(
+                    output.status.code(),
+                    Some(0),
+                    "{}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                assert_eq!(
+                    std::fs::read_to_string(&rows).expect("the rows"),
+                    NOT_CARRIED_OF_A_DOCUMENT,
+                    "{host}"
                 );
             }
         }

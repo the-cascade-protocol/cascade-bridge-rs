@@ -5,7 +5,8 @@ use cascade_bridge::oxrdfio::{self, RdfFormat};
 use common::{
     a_folder_of_three_documents, an_adapter_with_a_list, canonical, canonical_lines, copied_to,
     map_of, names, outcomes, owing_a_title, quads, read_at_its_own_iri, results, scratch, tiny,
-    tiny_without_accounting, vocabularies, BASE, COVERAGE_OF_AN_ADAPTER_WITH_A_LIST, MAX_LENGTH,
+    tiny_without_accounting, vocabularies, A_DOCUMENT_THE_LIST_LEAVES_SOME_OF, BASE,
+    COVERAGE_OF_AN_ADAPTER_WITH_A_LIST, MAX_LENGTH, NOT_CARRIED_OF_A_DOCUMENT,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command, Stdio};
@@ -1385,6 +1386,36 @@ mod saying_what_the_list_does_not_cover {
         assert_eq!(
             String::from_utf8_lossy(&run.stdout),
             COVERAGE_OF_AN_ADAPTER_WITH_A_LIST
+        );
+    }
+}
+
+/// Telling what a document held that the adapter does not carry · cascade-bridge convert --not-carried
+///
+/// `convert --not-carried <file>` writes as TSV each place of the document the adapter's list does
+/// not carry, with how many nodes stand there and the address of the first.
+mod telling_what_a_document_held_that_the_adapter_does_not_carry {
+    use super::*;
+
+    #[test]
+    fn writes_the_places_the_list_does_not_carry_to_the_file() {
+        let adapter = scratch();
+        an_adapter_with_a_list(adapter.path());
+        let out = scratch();
+        let document = out.path().join("allergy.json");
+        std::fs::write(&document, A_DOCUMENT_THE_LIST_LEAVES_SOME_OF).expect("the document");
+        let rows = out.path().join("rows.tsv");
+        let run = cascade_bridge(&[
+            "convert",
+            &adapter.path().to_string_lossy(),
+            &document.to_string_lossy(),
+            "--not-carried",
+            &rows.to_string_lossy(),
+        ]);
+        succeeded(&run);
+        assert_eq!(
+            std::fs::read_to_string(&rows).expect("the rows"),
+            NOT_CARRIED_OF_A_DOCUMENT
         );
     }
 }

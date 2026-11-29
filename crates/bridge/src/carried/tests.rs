@@ -346,6 +346,7 @@ DataAbsentReason/valueCode
             "AllergyIntolerance/*",
             "Race = ",
             "Race/x = http://example.org/race",
+            "CCD=2.16.840.1.113883.10.20.22.1.2",
         ] {
             let refused = read(&format!("AllergyIntolerance/criticality\n\n{unreadable}\n"))
                 .err()
@@ -356,5 +357,118 @@ DataAbsentReason/valueCode
                 "{refused}"
             );
         }
+    }
+
+    #[test]
+    fn skips_a_comment_line_one_of_spaces_and_a_comment_and_a_comment_after_a_line() {
+        let list = "# what the list carries
+AllergyIntolerance/criticality  # the code is read, not the display
+   # an indented comment
+
+AllergyIntolerance/code/**\t# a tab before it
+Annotation/text #no space after
+";
+        assert_eq!(
+            counted(list, ALLERGY),
+            counted(
+                "AllergyIntolerance/criticality
+AllergyIntolerance/code/**
+Annotation/text
+",
+                ALLERGY
+            )
+        );
+    }
+
+    #[test]
+    fn ends_a_line_at_its_first_tab_and_ignores_the_cells_after_it() {
+        let list =
+            "AllergyIntolerance/criticality\tAllergyIntolerance.criticality\tthe level, as written
+AllergyIntolerance/code/**   \tCondition.code
+Annotation/text  # a comment\tand a cell
+CCD = 2.16.840.1.113883.10.20.22.1.2\tthe summary template
+";
+        assert_eq!(
+            counted(list, ALLERGY),
+            counted(
+                "AllergyIntolerance/criticality
+AllergyIntolerance/code/**
+Annotation/text
+CCD = 2.16.840.1.113883.10.20.22.1.2
+",
+                ALLERGY
+            )
+        );
+        let refused = read("AllergyIntolerance//code\tits target\n")
+            .err()
+            .expect("refused")
+            .to_string();
+        assert!(
+            refused.contains("line 1: AllergyIntolerance//code is neither a place"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn keeps_a_hash_with_no_space_before_it_as_part_of_a_line() {
+        let patient = r#"{
+          "resourceType": "Patient",
+          "extension": [{"url": "http://example.org/StructureDefinition/race#v2", "valueString": "x"}]
+        }"#;
+        let list =
+            "Race = http://example.org/StructureDefinition/race#v2  # the fragment is the id's
+Race/valueString
+Patient/gender
+";
+        assert_eq!(counted(list, patient), rows(&[]));
+    }
+
+    #[test]
+    fn counts_the_lines_of_comments_and_blanks_in_the_number_of_a_refusal() {
+        let refused = read("# one\n\nAllergyIntolerance/criticality # three\n  # four\nAllergyIntolerance//code # five\n")
+            .err()
+            .expect("refused")
+            .to_string();
+        assert!(
+            refused.contains("line 5: AllergyIntolerance//code is neither a place"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn refuses_a_name_that_gives_an_id_a_second_name_naming_its_line() {
+        let refused = read(
+            "CCD = 2.16.840.1.113883.10.20.22.1.2\nUSRealm = 2.16.840.1.113883.10.20.22.1.2\n",
+        )
+        .err()
+        .expect("refused")
+        .to_string();
+        assert!(
+            refused.contains("line 2: USRealm = 2.16.840.1.113883.10.20.22.1.2"),
+            "{refused}"
+        );
+        assert!(read(
+            "CCD = 2.16.840.1.113883.10.20.22.1.2\nCCD = 2.16.840.1.113883.10.20.22.1.2\n"
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn counts_no_row_for_the_underscore_member_of_a_field_no_line_carries() {
+        let patient = r#"{
+          "resourceType": "Patient",
+          "birthDate": "1970-01-01",
+          "_birthDate": {"extension": [{"url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason", "valueCode": "unknown"}]}
+        }"#;
+        assert_eq!(
+            counted("Patient/gender\n", patient),
+            rows(&[("Patient/birthDate", 1, "/birthDate")])
+        );
+        let without_the_field = patient.replace("\"birthDate\": \"1970-01-01\",", "");
+        assert_eq!(counted("Patient/gender\n", &without_the_field), rows(&[]));
+        assert_eq!(
+            counted("Patient/gender\nPatient/birthDate\n", patient),
+            rows(&[("Patient/_birthDate", 1, "/_birthDate")])
+        );
     }
 }
