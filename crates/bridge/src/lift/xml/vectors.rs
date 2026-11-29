@@ -1,6 +1,5 @@
-// tests/lift/ is a copy of fixtures/lift/ in the-cascade-protocol/cascade-bridge-spec, the authority.
 use super::{lift_slice, lift_slice_breaking};
-use crate::fixtures::{fixture, fixture_names};
+use crate::fixtures::{specification, specification_names};
 use crate::rdf::canonical_lines;
 use crate::syntax::Syntax;
 use oxigraph::store::Store;
@@ -30,14 +29,14 @@ const BREAKING_VECTORS: [&str; 3] = [
 ];
 const BREAKING: [&str; 5] = ["br", "paragraph", "td", "th", "tr"];
 
-const VECTORS: &str = "tests/lift";
+const VECTORS: &str = "fixtures/lift";
 
 fn vector(name: &str, extension: &str) -> Vec<u8> {
-    fixture(&format!("{VECTORS}/{name}.{extension}"))
+    specification(&format!("{VECTORS}/{name}.{extension}"))
 }
 
 fn vector_names() -> Vec<String> {
-    let mut names: Vec<String> = fixture_names(VECTORS)
+    let mut names: Vec<String> = specification_names(VECTORS)
         .into_iter()
         .filter_map(|name| name.strip_suffix(".xml").map(str::to_owned))
         .collect();
@@ -161,6 +160,7 @@ mod tests {
             use super::*;
 
             #[test]
+            #[ignore = "reads a checkout of the-cascade-protocol/cascade-bridge-spec beside this one"]
             fn reproduces_every_lift_vector_of_the_specification() {
                 let lifts: Vec<String> = vector_names()
                     .into_iter()
@@ -181,6 +181,7 @@ mod tests {
             }
 
             #[test]
+            #[ignore = "reads a checkout of the-cascade-protocol/cascade-bridge-spec beside this one"]
             fn reproduces_every_skeleton_vector_of_the_specification() {
                 let names = vector_names();
                 for (name, record) in SKELETON_VECTORS {
@@ -194,6 +195,7 @@ mod tests {
             }
 
             #[test]
+            #[ignore = "reads a checkout of the-cascade-protocol/cascade-bridge-spec beside this one"]
             fn reproduces_every_vector_of_the_specification_that_names_another_xml_media_type() {
                 for (name, files, media_type) in MEDIA_TYPE_VECTORS {
                     assert_eq!(

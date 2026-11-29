@@ -597,11 +597,12 @@ mod tests {
             use super::*;
 
             #[test]
+            #[ignore = "reads a checkout of the-cascade-protocol/cascade-bridge-spec beside this one"]
             fn says_about_each_version_it_drops_which_version_was_kept_and_where_the_dropped_one_arrived_from(
             ) {
                 let mapped: Vec<Quad> = RdfParser::from_format(RdfFormat::NTriples)
-                    .for_slice(&crate::fixtures::fixture(
-                        "tests/versioning/one-version-a-record.mapped.nt",
+                    .for_slice(&crate::fixtures::specification(
+                        "fixtures/versioning/one-version-a-record.mapped.nt",
                     ))
                     .map(|quad| quad.expect("N-Triples"))
                     .collect();
