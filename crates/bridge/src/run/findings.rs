@@ -450,6 +450,17 @@ mod tests {
                 assert_eq!(severity_of_the_unbodied(&findings), severity("Info"));
             }
 
+            /// takes the concept's severity over one the query's template wrote
+            #[test]
+            fn takes_the_concept_s_severity_over_one_the_query_s_template_wrote() {
+                let findings =
+                    findings_through(&severities(&[WARNING_ON_THE_CONCEPT], &[]), "two.xml");
+                assert_eq!(
+                    severity_of(&findings, NOTE_HAS_NO_TERM),
+                    severity("Warning")
+                );
+            }
+
             /// takes the concept's severity whichever way round a template wrote two bodies
             #[test]
             fn takes_the_concept_s_severity_whichever_way_round_a_template_wrote_two_bodies() {

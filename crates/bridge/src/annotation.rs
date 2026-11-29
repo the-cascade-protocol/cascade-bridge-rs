@@ -392,7 +392,10 @@ pub(crate) fn about(
         let moved = matches!(&quad.subject, NamedOrBlankNode::BlankNode(node)
             if copied.contains(node) && !kept.contains(node))
             || retargeted(&quad);
-        if !moved {
+        // The severity is the gap concept's, written above: one a query wrote is not carried.
+        let its_own_severity =
+            quad.predicate.as_str() == SH_RESULT_SEVERITY && annotations.contains(&quad.subject);
+        if !moved && !its_own_severity {
             findings.push(quad);
         }
     }

@@ -594,10 +594,6 @@ mod writing_findings {
                 "http://www.w3.org/ns/shacl#resultMessage",
             ),
             (
-                "sh:resultSeverity sh:Warning .\n}",
-                "http://www.w3.org/ns/shacl#Warning",
-            ),
-            (
                 "sh:resultSeverity sh:Info ;\n    <https://ns.cascadeprotocol.org/cascade#occurrenceCount> 2 .\n}",
                 "https://ns.cascadeprotocol.org/cascade#occurrenceCount",
             ),

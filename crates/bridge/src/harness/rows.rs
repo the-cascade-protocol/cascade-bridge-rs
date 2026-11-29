@@ -47,15 +47,6 @@ impl Case {
         self
     }
 
-    /// The note query constructs its finding at `severity`.
-    fn the_note_finding_at(mut self, severity: &str) -> Self {
-        self.note_query.push((
-            NOTE_FINDING_ENDS,
-            format!("sh:resultSeverity sh:{severity} .\n}}"),
-        ));
-        self
-    }
-
     fn without_the_graph(mut self) -> Self {
         self.graph = None;
         self
@@ -416,24 +407,6 @@ mod tests {
                     "findings not compared",
                     &format!("<{CATALOG}noteHasNoTerm>"),
                     &format!("<{SHACL}resultMessage>"),
-                    "a row cannot hold",
-                ] {
-                    assert!(said(&result).contains(named), "{named}: {}", said(&result));
-                }
-            }
-
-            #[test]
-            fn refuses_to_compare_a_finding_at_a_severity_other_than_the_one_its_body_declares() {
-                let result = two()
-                    .the_note_finding_at("Warning")
-                    .rows(&borrowed(&the_rows_of_two()))
-                    .judged();
-                assert_eq!(result.outcome, Outcome::Failed, "{}", said(&result));
-                for named in [
-                    "findings not compared",
-                    &format!("<{CATALOG}noteHasNoTerm>"),
-                    &format!("<{SHACL}Warning>"),
-                    &format!("<{SHACL}Info>"),
                     "a row cannot hold",
                 ] {
                     assert!(said(&result).contains(named), "{named}: {}", said(&result));
