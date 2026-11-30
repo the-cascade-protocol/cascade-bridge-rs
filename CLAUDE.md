@@ -40,20 +40,16 @@ So:
 - **Its own tests use the tiny adapters, `crates/bridge/tests/tiny-adapter`
   and `tiny-json-adapter`**, built so each outcome is reached by the smallest
   input that can reach it. The specification's synthetic adapters are
-  met only through its vector, `specification_vector.rs`:
-  `meets_the_specification_s_synthetic_adapter_only_through_its_vector`. A
-  real adapter is met only through `compatibility.json`:
-  `meets_a_real_adapter_only_through_the_compatibility_run`. An engine tested
+  met only through its vector, `specification_vector.rs`. A
+  real adapter is met only through `compatibility.json`. An engine tested
   against the adapters it has met passes those adapters, not the contract.
-- **The library never touches a filesystem**:
-  `names_no_filesystem_outside_its_test_fixtures`. A host hands it maps of files
+- **The library never touches a filesystem.** A host hands it maps of files
   instead, each keyed by path under the IRI its paths resolve against.
 - **Nothing is fetched.** The JSON-LD context is bundled in
   `crates/bridge/src/contexts/`.
 - **Each unit gets a store of its own**, so no query can reach into another
   record.
-- **Every dependency is pinned exactly**, and `Cargo.lock` is committed:
-  `pins_every_dependency_to_an_exact_version_or_a_git_rev`.
+- **Every dependency is pinned exactly**, and `Cargo.lock` is committed.
 - **Every query is read once per `prepare`**:
   `reads_each_query_of_the_adapter_once_per_prepare`.
 

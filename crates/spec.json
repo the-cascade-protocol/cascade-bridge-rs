@@ -2,7 +2,6 @@
   "about": "The Cascade Bridge for Rust, which converts a health document into a graph of records with an adapter. This page is what its command, cascade-bridge, and its Node host do for whoever runs them.",
   "build": [
     "The package's imports, held to the allowlist · package/check-imports.mjs",
-    "Rules this repository keeps · crates/bridge/tests/rules.rs",
     "Third-party test documents, as published · crates/bridge/tests/cda",
     "Workings no caller sees · crates/bridge/src"
   ]
