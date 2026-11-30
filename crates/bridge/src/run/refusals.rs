@@ -67,7 +67,9 @@ fn refusal_triples(conversion: &Conversion) -> Vec<String> {
         .quads
         .iter()
         .filter(|q| {
-            refusal_terms.iter().any(|term| q.predicate.as_str() == term)
+            refusal_terms
+                .iter()
+                .any(|term| q.predicate.as_str() == term)
                 || q.object.to_string() == "\"First\""
         })
         .map(|q| q.to_string())
@@ -84,17 +86,26 @@ mod tests {
         #[test]
         fn a_refused_value_is_reported_as_a_finding_at_its_place() {
             let findings = converted(Asked::ALL).findings;
-            assert_eq!(refused(&findings), [["/catalog/item[1]", "title[1]", "First"]]);
+            assert_eq!(
+                refused(&findings),
+                [["/catalog/item[1]", "title[1]", "First"]]
+            );
         }
 
         #[test]
         fn a_refusal_is_never_in_the_pod_with_findings_asked_for() {
-            assert_eq!(refusal_triples(&converted(Asked::ALL)), Vec::<String>::new());
+            assert_eq!(
+                refusal_triples(&converted(Asked::ALL)),
+                Vec::<String>::new()
+            );
         }
 
         #[test]
         fn a_refusal_is_never_in_the_pod_with_findings_not_asked_for() {
-            assert_eq!(refusal_triples(&converted(Asked::default())), Vec::<String>::new());
+            assert_eq!(
+                refusal_triples(&converted(Asked::default())),
+                Vec::<String>::new()
+            );
         }
     }
 }
