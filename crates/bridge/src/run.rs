@@ -753,6 +753,8 @@ mod json_source;
 #[cfg(test)]
 mod output_validation;
 #[cfg(test)]
+mod refusals;
+#[cfg(test)]
 mod selector;
 #[cfg(test)]
 mod skips;
