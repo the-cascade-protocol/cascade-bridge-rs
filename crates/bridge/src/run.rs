@@ -661,7 +661,7 @@ fn with_the_record_table<'a>(
     if prepared.record_table_queries.is_empty() {
         return Ok(data);
     }
-    profile.during(Stage::Dataset, || {
+    profile.during(Stage::RecordTable, || {
         let mut rows = Vec::new();
         for query in &prepared.record_table_queries {
             rows.extend(query.graph_keeping_nodes(&data, profile)?);
