@@ -1,8 +1,6 @@
-use crate::fixtures::{objects, tiny, Variant, CRATE};
-use crate::load::load_adapter;
-use crate::query::Profile;
-use crate::resolver::Resolver;
-use crate::run::{convert_with, prepare, Asked, Conversion, Source};
+use crate::compiled::Executor;
+use crate::fixtures::{conversion_under, objects, tiny, Variant, CRATE};
+use crate::run::Conversion;
 use oxrdf::Term;
 
 const EX: &str = "urn:example:catalog#";
@@ -46,19 +44,9 @@ WHERE {{
         )
 }
 
+/// Both evaluators answer every query, and the conversion fails where they disagree.
 fn converted(resolver: &Variant) -> Conversion {
-    let adapter = load_adapter(resolver).expect("adapter");
-    let prepared = prepare(&adapter, resolver).expect("prepared");
-    let iri = format!("{}fixtures/in/two.xml", resolver.root());
-    let xml = resolver.read(&iri).expect("input");
-    let source = Source {
-        iri: &iri,
-        envelope: None,
-        bytes: &xml,
-        facts: None,
-    };
-    let conversion = convert_with(&prepared, source, &Profile::default(), Asked::ALL);
-    conversion.expect("conversion")
+    conversion_under(resolver, "two.xml", Executor::Both).expect("conversion")
 }
 
 fn titles(conversion: &Conversion, item: &str) -> Vec<String> {
