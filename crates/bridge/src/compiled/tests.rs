@@ -956,7 +956,10 @@ mod choosing_how_queries_are_executed {
             let pattern = "CONSTRUCT { ?i :sized :three } WHERE { ?i :size 03 }";
             let filtered = "CONSTRUCT { ?i :sized :three } WHERE { ?i :size ?n FILTER(?n = 3) }";
             assert!(answers_alike(pattern), "{pattern} answers nothing");
-            assert_eq!(compiled(pattern, &graph()), Ok(evaluated(filtered, &graph())));
+            assert_eq!(
+                compiled(pattern, &graph()),
+                Ok(evaluated(filtered, &graph()))
+            );
         }
 
         #[test]
