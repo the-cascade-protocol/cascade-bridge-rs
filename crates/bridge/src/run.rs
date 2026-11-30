@@ -32,6 +32,7 @@ pub(crate) struct Prepared {
     mappings: Vec<Query>,
     findings_queries: Vec<Query>,
     document_table_queries: Vec<Query>,
+    record_table_queries: Vec<Query>,
     detect: Option<Query>,
     tables: Vec<Quad>,
     /// Every name the mappings give a namespace, the first binding of a name winning.
@@ -73,6 +74,7 @@ impl Prepared {
             .iter()
             .chain(&self.findings_queries)
             .chain(&self.document_table_queries)
+            .chain(&self.record_table_queries)
             .chain(&self.detect)
             .map(Query::explained)
             .collect()
@@ -83,6 +85,7 @@ impl Prepared {
             .iter()
             .chain(&self.findings_queries)
             .chain(&self.document_table_queries)
+            .chain(&self.record_table_queries)
             .chain(&self.detect)
             .filter_map(Query::fallback)
             .collect()
@@ -165,6 +168,7 @@ struct AdapterQueries {
     mappings: Vec<Query>,
     findings: Vec<Query>,
     document_table: Vec<Query>,
+    record_table: Vec<Query>,
     detect: Option<Query>,
 }
 
@@ -184,6 +188,11 @@ fn adapter_queries(
         &adapter.document_table_queries,
         "document table query",
     )?;
+    let record_table = queries(
+        resolver,
+        &adapter.record_table_queries,
+        "record table query",
+    )?;
     let detect = adapter
         .detect_query
         .as_deref()
@@ -193,6 +202,7 @@ fn adapter_queries(
         mappings,
         findings,
         document_table,
+        record_table,
         detect,
     })
 }
@@ -269,6 +279,7 @@ fn prepared(
         mappings: queries.mappings,
         findings_queries: queries.findings,
         document_table_queries: queries.document_table,
+        record_table_queries: queries.record_table,
         detect: queries.detect,
         tables,
         prefixes,
@@ -570,7 +581,7 @@ fn unit_converted(
         Vec::new()
     };
     fill(unit, &selector, profile)?;
-    let data = Dataset::over(&unit.store, shared);
+    let data = with_the_record_table(prepared, Dataset::over(&unit.store, shared), profile)?;
     let (kept, refusals) = mapped(prepared, &data, profile)?;
     let versioned = profile.during(Stage::Records, || records::versioned(kept))?;
     for dropped in versioned.dropped.iter().filter(|_| asked.findings) {
@@ -638,6 +649,25 @@ fn fill(unit: &Unit, selector: &str, profile: &Profile) -> Result<()> {
     profile.during(Stage::Dataset, || {
         unit.store.insert(&Document::record(selector))?;
         Ok(())
+    })
+}
+
+/// Every record table query runs over the dataset as the document table leaves it.
+fn with_the_record_table<'a>(
+    prepared: &Prepared,
+    mut data: Dataset<'a>,
+    profile: &Profile,
+) -> Result<Dataset<'a>> {
+    if prepared.record_table_queries.is_empty() {
+        return Ok(data);
+    }
+    profile.during(Stage::Dataset, || {
+        let mut rows = Vec::new();
+        for query in &prepared.record_table_queries {
+            rows.extend(query.graph_keeping_nodes(&data, profile)?);
+        }
+        data.add_rows(rows)?;
+        Ok(data)
     })
 }
 

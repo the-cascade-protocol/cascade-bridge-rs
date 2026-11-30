@@ -57,6 +57,7 @@ terms! {
     BRIDGE_MAPPING = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "mapping";
     BRIDGE_FINDINGS_QUERY = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "findingsQuery";
     BRIDGE_DOCUMENT_TABLE_QUERY = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "documentTableQuery";
+    BRIDGE_RECORD_TABLE_QUERY = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "recordTableQuery";
     BRIDGE_DETECT_QUERY = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "detectQuery";
     BRIDGE_TABLE = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "table";
     BRIDGE_ENVELOPE = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "envelope";

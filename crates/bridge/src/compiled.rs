@@ -64,12 +64,14 @@ impl Shared {
     }
 }
 
-/// A record's store, and the document's shared quads, put into the store only
-/// when the general evaluator asks for it. `unfilled` holds the record's own quads
-/// from then on, so its tree indexes them alone.
+/// A record's store, and the document's shared quads and the record's table, put
+/// into the store only when the general evaluator asks for it. `unfilled` holds the
+/// record's own quads from then on, so its tree indexes them, and the table beside
+/// them, alone.
 pub(crate) struct Dataset<'a> {
     own: &'a Store,
     shared: Option<&'a Shared>,
+    rows: Vec<Quad>,
     unfilled: OnceCell<Vec<Quad>>,
     tree: OnceCell<Tree>,
 }
@@ -79,6 +81,7 @@ impl<'a> Dataset<'a> {
         Self {
             own: store,
             shared: None,
+            rows: Vec::new(),
             unfilled: OnceCell::new(),
             tree: OnceCell::new(),
         }
@@ -91,16 +94,26 @@ impl<'a> Dataset<'a> {
         }
     }
 
+    pub(crate) fn add_rows(&mut self, rows: Vec<Quad>) -> Result<()> {
+        if self.unfilled.get().is_some() {
+            self.own.extend(rows.iter().cloned())?;
+        }
+        self.rows.extend(rows);
+        self.tree.take();
+        Ok(())
+    }
+
     pub(crate) fn store(&self) -> Result<&'a Store> {
-        if let Some(shared) = self.shared {
-            if self.unfilled.get().is_none() {
-                let own = self
-                    .own
-                    .iter()
-                    .collect::<std::result::Result<Vec<_>, _>>()?;
-                let _ = self.unfilled.set(own);
+        if self.unfilled.get().is_none() && (self.shared.is_some() || !self.rows.is_empty()) {
+            let own = self
+                .own
+                .iter()
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let _ = self.unfilled.set(own);
+            if let Some(shared) = self.shared {
                 self.own.extend(shared.quads.iter().cloned())?;
             }
+            self.own.extend(self.rows.iter().cloned())?;
         }
         Ok(self.own)
     }
@@ -115,7 +128,8 @@ impl<'a> Dataset<'a> {
     pub(crate) fn tree(&self, watch: &Watch) -> Result<&Tree> {
         if self.tree.get().is_none() {
             let shared = self.shared.map(Shared::layer);
-            let tree = Tree::over(shared, self.own_quads(), watch.clone());
+            let rows = self.rows.iter().cloned().map(Ok);
+            let tree = Tree::over(shared, self.own_quads().chain(rows), watch.clone());
             let _ = self.tree.set(tree?);
         }
         Ok(self.tree.get().expect("the tree was just set"))
