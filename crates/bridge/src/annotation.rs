@@ -2,11 +2,11 @@
 // alternatives of each other.
 use crate::error::{Error, Result};
 use crate::terms::{
-    BRIDGE_ADDRESS_NOT_ONE_NODE, BRIDGE_THIS_RECORD, BRIDGE_VERSION_NOT_KEPT, DCTERMS_CONFORMS_TO,
-    JSON_POINTER, OA_ANNOTATION, OA_CLASSIFYING, OA_FRAGMENT_SELECTOR, OA_HAS_BODY,
-    OA_HAS_SELECTOR, OA_HAS_SOURCE, OA_HAS_TARGET, OA_MOTIVATED_BY, OA_REFINED_BY,
-    OA_XPATH_SELECTOR, RDF_TYPE, RDF_VALUE, SH_FOCUS_NODE, SH_INFO, SH_RESULT_PATH,
-    SH_RESULT_SEVERITY, SH_VALUE, SH_VIOLATION, SH_WARNING,
+    BRIDGE_ADDRESS_NOT_ONE_NODE, BRIDGE_AT, BRIDGE_GAP, BRIDGE_THIS_RECORD,
+    BRIDGE_VERSION_NOT_KEPT, DCTERMS_CONFORMS_TO, JSON_POINTER, OA_ANNOTATION, OA_CLASSIFYING,
+    OA_FRAGMENT_SELECTOR, OA_HAS_BODY, OA_HAS_SELECTOR, OA_HAS_SOURCE, OA_HAS_TARGET,
+    OA_MOTIVATED_BY, OA_REFINED_BY, OA_XPATH_SELECTOR, RDF_TYPE, RDF_VALUE, SH_FOCUS_NODE, SH_INFO,
+    SH_RESULT_PATH, SH_RESULT_SEVERITY, SH_VALUE, SH_VIOLATION, SH_WARNING,
 };
 use oxrdf::{BlankNode, GraphName, Literal, NamedNode, NamedOrBlankNode, Quad, Term};
 use std::collections::{HashMap, HashSet};
@@ -413,6 +413,96 @@ fn keep(
             pending.push(node.clone());
         }
     }
+}
+
+/// A mapping's graph, and its refusals: every triple of a node it writes with bridge:gap.
+pub(crate) fn refusals_taken_out(
+    mapping: &str,
+    mapped: Vec<Quad>,
+) -> Result<(Vec<Quad>, Vec<Quad>)> {
+    let refuses = |what: String| -> Result<(Vec<Quad>, Vec<Quad>)> {
+        Err(Error::adapter(format!(
+            "mapping {mapping} {what}; a refusal is a blank node carrying bridge:gap, at most one \
+             bridge:at (a literal) and at most one sh:value, and nothing else, and nothing points \
+             at it"
+        )))
+    };
+    let mut refusals: HashSet<BlankNode> = HashSet::new();
+    for quad in mapped.iter().filter(|q| q.predicate.as_str() == BRIDGE_GAP) {
+        match &quad.subject {
+            NamedOrBlankNode::BlankNode(node) => refusals.insert(node.clone()),
+            NamedOrBlankNode::NamedNode(node) => {
+                return refuses(format!("writes bridge:gap on {node}, a named node"));
+            }
+        };
+    }
+    let mut at: HashSet<&BlankNode> = HashSet::new();
+    let mut value: HashSet<&BlankNode> = HashSet::new();
+    for quad in &mapped {
+        if matches!(&quad.object, Term::BlankNode(node) if refusals.contains(node)) {
+            return refuses(format!("points at a refusal: {quad}"));
+        }
+        let refusal = match &quad.subject {
+            NamedOrBlankNode::BlankNode(node) if refusals.contains(node) => Some(node),
+            _ => None,
+        };
+        let literal = matches!(quad.object, Term::Literal(_));
+        match (refusal, quad.predicate.as_str()) {
+            (None, BRIDGE_AT) => {
+                let node = &quad.subject;
+                return refuses(format!(
+                    "writes bridge:at on {node}, which has no bridge:gap"
+                ));
+            }
+            (None, _) | (Some(_), BRIDGE_GAP) => {}
+            (Some(node), BRIDGE_AT) if literal && at.insert(node) => {}
+            (Some(node), SH_VALUE) if value.insert(node) => {}
+            (Some(_), _) => return refuses(format!("writes {quad} on a refusal")),
+        }
+    }
+    Ok(mapped.into_iter().partition(
+        |q| !matches!(&q.subject, NamedOrBlankNode::BlankNode(node) if refusals.contains(node)),
+    ))
+}
+
+/// Each refusal as the findings query constructing its finding would.
+pub(crate) fn refused(
+    record: &Record,
+    refusals: &[Quad],
+    severities: &HashMap<String, String>,
+) -> Result<Vec<Quad>> {
+    let mut constructed = Vec::new();
+    let mut annotated: HashMap<&NamedOrBlankNode, (BlankNode, BlankNode)> = HashMap::new();
+    for quad in refusals {
+        let (annotation, target) = match annotated.get(&quad.subject) {
+            Some(made) => made.clone(),
+            None => {
+                let made = (BlankNode::default(), BlankNode::default());
+                let (annotation, target) = made.clone();
+                constructed.push(triple(annotation.clone(), RDF_TYPE, named(OA_ANNOTATION)?)?);
+                constructed.push(triple(annotation.clone(), OA_HAS_TARGET, target.clone())?);
+                constructed.push(triple(target, OA_HAS_SOURCE, named(BRIDGE_THIS_RECORD)?)?);
+                let motive = named(OA_CLASSIFYING)?;
+                constructed.push(triple(annotation, OA_MOTIVATED_BY, motive)?);
+                annotated.insert(&quad.subject, made.clone());
+                made
+            }
+        };
+        match quad.predicate.as_str() {
+            crate::terms::BRIDGE_GAP => {
+                constructed.push(triple(annotation, OA_HAS_BODY, quad.object.clone())?);
+            }
+            crate::terms::BRIDGE_AT => {
+                if let Term::Literal(at) = &quad.object {
+                    let selector = record.selector_type.write(at.value(), &mut constructed)?;
+                    constructed.push(triple(target, OA_HAS_SELECTOR, selector)?);
+                }
+            }
+            SH_VALUE => constructed.push(triple(annotation, SH_VALUE, quad.object.clone())?),
+            _ => {}
+        }
+    }
+    about(record, "a mapping", constructed, severities)
 }
 
 #[derive(Default)]

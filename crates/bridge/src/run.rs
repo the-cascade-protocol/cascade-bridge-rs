@@ -571,9 +571,8 @@ fn unit_converted(
     };
     fill(unit, &selector, profile)?;
     let data = Dataset::over(&unit.store, shared);
-    let versioned = profile.during(Stage::Records, || {
-        records::versioned(mapped(prepared, &data, profile)?)
-    })?;
+    let (kept, refusals) = mapped(prepared, &data, profile)?;
+    let versioned = profile.during(Stage::Records, || records::versioned(kept))?;
     for dropped in versioned.dropped.iter().filter(|_| asked.findings) {
         findings.extend(annotation::not_kept(
             &record,
@@ -592,16 +591,17 @@ fn unit_converted(
             vocabulary.findings(&record, &produced)
         })?);
     }
-    let queried = queried(prepared, &record, &data, profile)?;
+    let mut constructed = annotation::refused(&record, &refusals, &prepared.gap_severities)?;
+    constructed.extend(queried(prepared, &record, &data, profile)?);
     let document = Record {
         source: iri,
         selector: document,
         selector_type,
     };
     let unresolved = profile.during(Stage::UnresolvedAddresses, || {
-        followed.unresolved(&document, &unit.text, &queried)
+        followed.unresolved(&document, &unit.text, &constructed)
     })?;
-    findings.extend(queried);
+    findings.extend(constructed);
     findings.extend(unresolved);
     Ok((produced, findings))
 }
@@ -641,13 +641,20 @@ fn fill(unit: &Unit, selector: &str, profile: &Profile) -> Result<()> {
     })
 }
 
-fn mapped(prepared: &Prepared, data: &Dataset<'_>, profile: &Profile) -> Result<Vec<Quad>> {
+fn mapped(
+    prepared: &Prepared,
+    data: &Dataset<'_>,
+    profile: &Profile,
+) -> Result<(Vec<Quad>, Vec<Quad>)> {
     profile.during(Stage::Mapping, || {
-        let mut produced = Vec::new();
+        let (mut produced, mut refusals) = (Vec::new(), Vec::new());
         for mapping in &prepared.mappings {
-            produced.extend(mapping.graph(data, profile)?);
+            let graph = mapping.graph(data, profile)?;
+            let (kept, refused) = annotation::refusals_taken_out(&mapping.iri, graph)?;
+            produced.extend(kept);
+            refusals.extend(refused);
         }
-        Ok(produced)
+        Ok((produced, refusals))
     })
 }
 
@@ -752,6 +759,8 @@ mod findings;
 mod json_source;
 #[cfg(test)]
 mod output_validation;
+#[cfg(test)]
+mod refusals;
 #[cfg(test)]
 mod selector;
 #[cfg(test)]

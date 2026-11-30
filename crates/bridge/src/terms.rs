@@ -85,6 +85,8 @@ terms! {
     BRIDGE_ELEMENT_NOT_CARRIED = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "elementNotCarried";
     BRIDGE_ADDRESS_NOT_ONE_NODE = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "addressNotOneNode";
     BRIDGE_VERSION_NOT_KEPT = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "versionNotKept";
+    BRIDGE_GAP = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "gap";
+    BRIDGE_AT = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "at";
     BRIDGE_INPUT = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "input";
     BRIDGE_EXPECTED_GRAPH = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "expectedGraph";
     BRIDGE_EXPECTED_FINDING_ROWS = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "expectedFindingRows";
