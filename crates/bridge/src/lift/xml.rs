@@ -189,7 +189,9 @@ impl Builder {
             text_content: NamedNode::new(TEXT_CONTENT)?,
             text_decoded_from_base64: NamedNode::new(TEXT_DECODED_FROM_BASE64)?,
             position: match positions {
-                true => Some(NamedNode::new(BRIDGE_POSITION_FROM_ONE_AMONG_SAME_NAMED_SIBLINGS)?),
+                true => Some(NamedNode::new(
+                    BRIDGE_POSITION_FROM_ONE_AMONG_SAME_NAMED_SIBLINGS,
+                )?),
                 false => None,
             },
             document_element: None,

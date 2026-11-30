@@ -265,8 +265,8 @@ mod tests {
 
             /// a query reads an element's position among its same-named siblings without counting
             #[test]
-            fn a_query_reads_an_element_s_position_among_its_same_named_siblings_without_counting(
-            ) {
+            fn a_query_reads_an_element_s_position_among_its_same_named_siblings_without_counting()
+            {
                 let xml = b"<section><entry/><entry/><note/><entry><code/></entry></section>";
                 let record = lift_slice_breaking(xml, Some("section"), &[], true)
                     .expect("lift")
