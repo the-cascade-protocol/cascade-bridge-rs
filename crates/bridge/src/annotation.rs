@@ -415,6 +415,58 @@ fn keep(
     }
 }
 
+/// A mapping's graph, and its refusals: every triple of a node it writes with bridge:gap.
+pub(crate) fn refusals_taken_out(mapped: Vec<Quad>) -> (Vec<Quad>, Vec<Quad>) {
+    let refusals: HashSet<NamedOrBlankNode> = mapped
+        .iter()
+        .filter(|q| q.predicate.as_str() == crate::terms::BRIDGE_GAP)
+        .map(|q| q.subject.clone())
+        .collect();
+    mapped
+        .into_iter()
+        .partition(|q| !refusals.contains(&q.subject))
+}
+
+/// Each refusal as the findings query constructing its finding would.
+pub(crate) fn refused(
+    record: &Record,
+    refusals: &[Quad],
+    severities: &HashMap<String, String>,
+) -> Result<Vec<Quad>> {
+    let mut constructed = Vec::new();
+    let mut annotated: HashMap<&NamedOrBlankNode, (BlankNode, BlankNode)> = HashMap::new();
+    for quad in refusals {
+        let (annotation, target) = match annotated.get(&quad.subject) {
+            Some(made) => made.clone(),
+            None => {
+                let made = (BlankNode::default(), BlankNode::default());
+                let (annotation, target) = made.clone();
+                constructed.push(triple(annotation.clone(), RDF_TYPE, named(OA_ANNOTATION)?)?);
+                constructed.push(triple(annotation.clone(), OA_HAS_TARGET, target.clone())?);
+                constructed.push(triple(target, OA_HAS_SOURCE, named(BRIDGE_THIS_RECORD)?)?);
+                let motive = named(OA_CLASSIFYING)?;
+                constructed.push(triple(annotation, OA_MOTIVATED_BY, motive)?);
+                annotated.insert(&quad.subject, made.clone());
+                made
+            }
+        };
+        match quad.predicate.as_str() {
+            crate::terms::BRIDGE_GAP => {
+                constructed.push(triple(annotation, OA_HAS_BODY, quad.object.clone())?);
+            }
+            crate::terms::BRIDGE_AT => {
+                if let Term::Literal(at) = &quad.object {
+                    let selector = record.selector_type.write(at.value(), &mut constructed)?;
+                    constructed.push(triple(target, OA_HAS_SELECTOR, selector)?);
+                }
+            }
+            SH_VALUE => constructed.push(triple(annotation, SH_VALUE, quad.object.clone())?),
+            _ => {}
+        }
+    }
+    about(record, "a mapping", constructed, severities)
+}
+
 #[derive(Default)]
 pub(crate) struct Minted(HashMap<String, BlankNode>);
 
