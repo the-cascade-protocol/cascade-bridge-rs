@@ -571,7 +571,7 @@ fn unit_converted(
     };
     fill(unit, &selector, profile)?;
     let data = Dataset::over(&unit.store, shared);
-    let (kept, refusals) = annotation::refusals_taken_out(mapped(prepared, &data, profile)?);
+    let (kept, refusals) = mapped(prepared, &data, profile)?;
     let versioned = profile.during(Stage::Records, || records::versioned(kept))?;
     for dropped in versioned.dropped.iter().filter(|_| asked.findings) {
         findings.extend(annotation::not_kept(
@@ -641,13 +641,20 @@ fn fill(unit: &Unit, selector: &str, profile: &Profile) -> Result<()> {
     })
 }
 
-fn mapped(prepared: &Prepared, data: &Dataset<'_>, profile: &Profile) -> Result<Vec<Quad>> {
+fn mapped(
+    prepared: &Prepared,
+    data: &Dataset<'_>,
+    profile: &Profile,
+) -> Result<(Vec<Quad>, Vec<Quad>)> {
     profile.during(Stage::Mapping, || {
-        let mut produced = Vec::new();
+        let (mut produced, mut refusals) = (Vec::new(), Vec::new());
         for mapping in &prepared.mappings {
-            produced.extend(mapping.graph(data, profile)?);
+            let graph = mapping.graph(data, profile)?;
+            let (kept, refused) = annotation::refusals_taken_out(&mapping.iri, graph)?;
+            produced.extend(kept);
+            refusals.extend(refused);
         }
-        Ok(produced)
+        Ok((produced, refusals))
     })
 }
 

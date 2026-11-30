@@ -1,3 +1,4 @@
+use crate::error::Result;
 use crate::fixtures::{address, annotations, says, tiny, Variant, BRIDGE, OA, SH};
 use crate::load::load_adapter;
 use crate::query::Profile;
@@ -7,18 +8,28 @@ use oxrdf::Quad;
 
 const SUMMARY_LOSES_ITS_MARKUP: &str = "urn:example:catalog#summaryLosesItsMarkup";
 
-/// The tiny adapter, each item's title refused rather than carried.
-fn refusing_titles() -> Variant {
+/// The tiny adapter, its item mapping's text replaced by this CONSTRUCT and WHERE.
+fn mapping(construct_where: &str) -> Variant {
     Variant::of(tiny()).with(
         "mapping/item.rq",
-        r#"
+        format!(
+            r#"
 PREFIX rdf:    <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX sh:     <http://www.w3.org/ns/shacl#>
 PREFIX fx:     <http://sparql.xyz/facade-x/ns/>
 PREFIX xyz:    <http://sparql.xyz/facade-x/data/>
 PREFIX bridge: <https://ns.cascadeprotocol.org/bridge/v1-draft#>
 PREFIX ex:     <urn:example:catalog#>
+{construct_where}
+"#
+        ),
+    )
+}
 
+/// Each item's title refused rather than carried.
+fn refusing_titles() -> Variant {
+    mapping(
+        r#"
 CONSTRUCT {
   ?s a ex:Item .
   ?refusal bridge:gap ex:summaryLosesItsMarkup ; bridge:at "title[1]" ; sh:value ?title .
@@ -33,8 +44,7 @@ WHERE {
     )
 }
 
-fn converted(asked: Asked) -> Conversion {
-    let resolver = refusing_titles();
+fn converted(resolver: Variant, asked: Asked) -> Result<Conversion> {
     let adapter = load_adapter(&resolver).expect("adapter");
     let prepared = prepare(&adapter, &resolver).expect("prepared");
     let iri = format!("{}fixtures/in/two.xml", resolver.root());
@@ -45,7 +55,7 @@ fn converted(asked: Asked) -> Conversion {
         bytes: &xml,
         facts: None,
     };
-    convert_with(&prepared, source, &Profile::default(), asked).expect("conversion")
+    convert_with(&prepared, source, &Profile::default(), asked)
 }
 
 /// Each refusal's record, its place in the record and its value.
@@ -85,27 +95,35 @@ mod tests {
 
         #[test]
         fn a_refused_value_is_reported_as_a_finding_at_its_place() {
-            let findings = converted(Asked::ALL).findings;
+            let conversion = converted(refusing_titles(), Asked::ALL).expect("conversion");
             assert_eq!(
-                refused(&findings),
+                refused(&conversion.findings),
                 [["/catalog/item[1]", "title[1]", "First"]]
             );
         }
 
         #[test]
-        fn a_refusal_is_never_in_the_pod_with_findings_asked_for() {
-            assert_eq!(
-                refusal_triples(&converted(Asked::ALL)),
-                Vec::<String>::new()
-            );
+        fn a_refusal_is_never_in_the_pod() {
+            let conversion = converted(refusing_titles(), Asked::ALL).expect("conversion");
+            assert_eq!(refusal_triples(&conversion), Vec::<String>::new());
         }
 
         #[test]
-        fn a_refusal_is_never_in_the_pod_with_findings_not_asked_for() {
-            assert_eq!(
-                refusal_triples(&converted(Asked::default())),
-                Vec::<String>::new()
+        fn a_mapping_that_refuses_on_a_record_s_own_node_stops_the_conversion() {
+            let on_the_record = mapping(
+                r#"
+CONSTRUCT { ?s a ex:Item ; bridge:gap ex:summaryLosesItsMarkup . }
+WHERE {
+  ?item a fx:root, xyz:item ; xyz:id ?id .
+  BIND(IRI(CONCAT("urn:example:item:", ?id)) AS ?s)
+}
+"#,
             );
+            let error = converted(on_the_record, Asked::ALL)
+                .err()
+                .map(|error| error.to_string())
+                .unwrap_or_default();
+            assert!(error.contains("mapping/item.rq"), "{error}");
         }
     }
 }
