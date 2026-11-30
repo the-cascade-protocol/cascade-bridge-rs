@@ -486,7 +486,7 @@ pub(crate) fn convert_with(
     let table = document_table(prepared, &text, &reading, &arrived_in, profile)
         .explained_by(ErrorKind::Document)?;
     let arrived_in = arrived_in.with_table(table);
-    let shared = shared(prepared, &arrived_in);
+    let shared = shared(prepared, &arrived_in)?;
     let mut lift = lifting(prepared, &text, &reading, profile).explained_by(ErrorKind::Document)?;
     let followed = syntax.addresses();
     let mut conversion = Conversion {
@@ -642,7 +642,7 @@ fn validated(
     })
 }
 
-fn shared(prepared: &Prepared, arrived_in: &Document) -> Shared {
+fn shared(prepared: &Prepared, arrived_in: &Document) -> Result<Shared> {
     let mut quads = arrived_in.dataset();
     quads.extend(prepared.tables.iter().cloned());
     Shared::new(quads)
@@ -702,7 +702,7 @@ fn document_table(
     if prepared.document_table_queries.is_empty() {
         return Ok(table);
     }
-    let shared = shared(prepared, arrived_in);
+    let shared = shared(prepared, arrived_in)?;
     profile.during(Stage::DocumentTable, || {
         let mut lift = lifting(prepared, text, reading, profile)?;
         while let Some(unit) = profile.during(Stage::Lift, || lift.next_unit())? {

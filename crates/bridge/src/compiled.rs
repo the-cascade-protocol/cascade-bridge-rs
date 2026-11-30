@@ -52,11 +52,12 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
-    pub(crate) fn new(quads: Vec<Quad>) -> Self {
-        Self {
+    pub(crate) fn new(mut quads: Vec<Quad>) -> Result<Self> {
+        lower::as_stored(&mut quads).map_err(Error::bridge)?;
+        Ok(Self {
             quads,
             layer: OnceCell::new(),
-        }
+        })
     }
 
     fn layer(&self) -> Rc<Layer> {
@@ -94,7 +95,8 @@ impl<'a> Dataset<'a> {
         }
     }
 
-    pub(crate) fn add_rows(&mut self, rows: Vec<Quad>) -> Result<()> {
+    pub(crate) fn add_rows(&mut self, mut rows: Vec<Quad>) -> Result<()> {
+        lower::as_stored(&mut rows).map_err(Error::bridge)?;
         if self.unfilled.get().is_some() {
             self.own.extend(rows.iter().cloned())?;
         }

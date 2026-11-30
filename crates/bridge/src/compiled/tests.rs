@@ -7,7 +7,8 @@ use crate::fixtures::{conversion_under, profiled_under, tiny, tiny_json, Variant
 use crate::query::{Form, Profile, Query, QueryProfile};
 use crate::rdf::canonical_parts;
 use crate::resolver::Resolver;
-use oxigraph::model::{GraphName, NamedNode, Quad, Term};
+use oxigraph::model::vocab::xsd;
+use oxigraph::model::{GraphName, Literal, NamedNode, Quad, Term};
 use oxigraph::sparql::{QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
 use oxrdfio::{RdfFormat, RdfParser};
@@ -592,11 +593,6 @@ const DECLINED: &[(&str, &str, &str)] = &[
         "CONSTRUCT { ?i :seen :yes } WHERE { ?i a :Item . FILTER EXISTS { ?z :key ?k . { ?y :label ?l FILTER NOT EXISTS { ?i :name \"alpha\" } } } }",
         "a group reads a variable only the groups around it bind",
     ),
-    (
-        "an integer in VALUES",
-        "CONSTRUCT { ?s :p ?o } WHERE { ?s :id ?o . VALUES ?o { 07 } }",
-        "a literal in VALUES of a datatype a join matches by value",
-    ),
 ];
 
 const KEYED_PLAIN: &str = r#"
@@ -766,7 +762,7 @@ fn split(store: &Store) -> (Store, Shared) {
             shared.push(quad.clone());
         }
     }
-    (own, Shared::new(shared))
+    (own, Shared::new(shared).expect("shared quads"))
 }
 
 /// Where a plan that reads a group's variable from the row around it, instead of
@@ -960,6 +956,44 @@ mod choosing_how_queries_are_executed {
                 compiled(pattern, &graph()),
                 Ok(evaluated(filtered, &graph()))
             );
+        }
+
+        #[test]
+        fn finds_a_row_written_with_a_non_canonical_number_by_a_pattern_naming_that_number() {
+            let query = "CONSTRUCT { ?i :sized :seven } WHERE { ?i :size 07 }";
+            let plan = compile(&parse(query)).expect("a query the compiler reads");
+            let row = Quad::new(
+                NamedNode::new_unchecked("urn:t#d"),
+                NamedNode::new_unchecked("urn:t#size"),
+                Literal::new_typed_literal("07", xsd::INTEGER),
+                GraphName::DefaultGraph,
+            );
+            let shared = Shared::new(vec![row.clone()]).expect("shared quads");
+            let own = Store::new().expect("a store");
+            let tabled = Store::new().expect("a store");
+            let mut table = Dataset::new(&tabled);
+            table.add_rows(vec![row]).expect("added");
+            for (written, data) in [
+                ("a shared quad", Dataset::over(&own, &shared)),
+                ("a table row", table),
+            ] {
+                let ours = plan
+                    .construct(data.tree(&Watch::default()).expect("a tree"))
+                    .map(|quads| canonical_parts(quads).expect("canonical"));
+                let theirs = evaluated(query, data.store().expect("filled"));
+                assert!(!theirs.is_empty(), "{written} found nothing");
+                assert_eq!(ours, Ok(theirs), "{written}");
+            }
+        }
+
+        #[test]
+        fn answers_an_integer_at_the_end_of_a_property_path_compiled() {
+            for query in [
+                "CONSTRUCT { ?i :sized :three } WHERE { ?i :weight|:size 03 }",
+                "CONSTRUCT { ?i :reaches :three } WHERE { ?i (!rdf:type)+ 03 }",
+            ] {
+                assert!(answers_alike(query), "{query} answers nothing");
+            }
         }
 
         #[test]

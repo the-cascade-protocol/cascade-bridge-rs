@@ -770,10 +770,7 @@ fn value(cell: &Option<GroundTerm>) -> Result<Option<Term>, String> {
     match cell {
         None => Ok(None),
         Some(GroundTerm::NamedNode(n)) => Ok(Some(Term::from(n.clone()))),
-        Some(GroundTerm::Literal(l)) if by_term(l) => Ok(Some(Term::from(l.clone()))),
-        Some(GroundTerm::Literal(_)) => {
-            Err("a literal in VALUES of a datatype a join matches by value".to_owned())
-        }
+        Some(GroundTerm::Literal(l)) => stored(l).map(Some),
         Some(_) => Err("a quoted triple in VALUES".to_owned()),
     }
 }
@@ -784,11 +781,38 @@ fn stored(literal: &Literal) -> Result<Term, String> {
     if by_term(literal) {
         return Ok(Term::from(literal.clone()));
     }
-    let store = Store::new().map_err(|e| e.to_string())?;
+    kept(&Store::new().map_err(|e| e.to_string())?, literal)
+}
+
+/// Each object of a by-value datatype in the form a store gives it back, so quads taken
+/// in as written match a plan as a record's own quads do.
+pub(crate) fn as_stored(quads: &mut [Quad]) -> Result<(), String> {
+    let mut store = None;
+    for quad in quads {
+        let Term::Literal(literal) = &quad.object else {
+            continue;
+        };
+        if by_term(literal) {
+            continue;
+        }
+        if store.is_none() {
+            store = Some(Store::new().map_err(|e| e.to_string())?);
+        }
+        if let Some(store) = &store {
+            let object = kept(store, literal)?;
+            quad.object = object;
+        }
+    }
+    Ok(())
+}
+
+fn kept(store: &Store, literal: &Literal) -> Result<Term, String> {
     let node = NamedNode::new_unchecked("urn:x");
     let quad = Quad::new(node.clone(), node, literal.clone(), GraphName::DefaultGraph);
     store.insert(&quad).map_err(|e| e.to_string())?;
-    match store.iter().next() {
+    let kept = store.iter().next();
+    store.clear().map_err(|e| e.to_string())?;
+    match kept {
         Some(Ok(quad)) => Ok(quad.object),
         Some(Err(e)) => Err(e.to_string()),
         None => Err("a literal a store did not keep".to_owned()),
