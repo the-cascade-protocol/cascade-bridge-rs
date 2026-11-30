@@ -61,8 +61,6 @@ jobs:
       - run: npm ci --no-audit --no-fund
         working-directory: ${{ github.event.repository.name }}/hosts/node
       - uses: the-cascade-protocol/cascade-bridge-spec/.github/actions/start@main
-      - run: node --test .github/scripts/junit-properties.test.mjs
-        working-directory: ${{ github.event.repository.name }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest@0.9.149
@@ -102,16 +100,3 @@ jobs:
           done
           exit "$failed"
         working-directory: ${{ github.event.repository.name }}
-      - name: the report the tests page reads
-        if: ${{ !cancelled() }}
-        run: |
-          mkdir -p report
-          node .github/scripts/junit-properties.mjs report/junit.xml target/nextest/ci/junit.xml target/nextest/ci-hosts/junit.xml
-          cp crates/spec.json report/
-        working-directory: ${{ github.event.repository.name }}
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: unit-tests
-          path: ${{ github.event.repository.name }}/report/
-          if-no-files-found: error
