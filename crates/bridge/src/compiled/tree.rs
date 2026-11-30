@@ -46,22 +46,31 @@ impl Layer {
             by_predicate_object: FxHashMap::default(),
             triples: FxHashSet::default(),
         };
+        layer.extend(under, quads)?;
+        Ok(layer)
+    }
+
+    fn extend(
+        &mut self,
+        under: Option<&Layer>,
+        quads: impl Iterator<Item = Result<Quad>>,
+    ) -> Result<()> {
         for quad in quads {
             let quad = quad?;
             if quad.graph_name != GraphName::DefaultGraph {
                 continue;
             }
             let triple = (
-                layer.intern(under, quad.subject.into()),
-                layer.intern(under, quad.predicate.into()),
-                layer.intern(under, quad.object),
+                self.intern(under, quad.subject.into()),
+                self.intern(under, quad.predicate.into()),
+                self.intern(under, quad.object),
             );
             let held_under = under.is_some_and(|under| under.holds(triple));
-            if !held_under && layer.triples.insert(triple) {
-                layer.add(triple);
+            if !held_under && self.triples.insert(triple) {
+                self.add(triple);
             }
         }
-        Ok(layer)
+        Ok(())
     }
 
     fn intern(&mut self, under: Option<&Layer>, term: Term) -> Id {
@@ -171,6 +180,14 @@ impl Tree {
             #[cfg(test)]
             scans: Cell::default(),
         })
+    }
+
+    /// Indexes `quads` beside the triples already indexed, forgetting every answer
+    /// read from them alone.
+    pub(crate) fn add(&mut self, quads: impl Iterator<Item = Result<Quad>>) -> Result<()> {
+        self.own.extend(self.shared.as_deref(), quads)?;
+        self.forget_answers();
+        Ok(())
     }
 
     #[cfg(test)]

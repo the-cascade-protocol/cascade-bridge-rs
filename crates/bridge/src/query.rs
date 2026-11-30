@@ -271,10 +271,19 @@ impl Query {
     }
 
     pub(crate) fn graph(&self, data: &Dataset<'_>, profile: &Profile) -> Result<Vec<Quad>> {
+        Ok(Minted::default().apart(self.graph_keeping_nodes(data, profile)?))
+    }
+
+    /// A blank node of the dataset it writes is that node, not one minted apart.
+    pub(crate) fn graph_keeping_nodes(
+        &self,
+        data: &Dataset<'_>,
+        profile: &Profile,
+    ) -> Result<Vec<Quad>> {
         let timing = Timing::start(profile);
         let (quads, gave_up) = self.constructed(data, profile)?;
         timing.stop(self, quads.len(), gave_up);
-        Ok(Minted::default().apart(quads))
+        Ok(quads)
     }
 
     pub(crate) fn ask(&self, store: &Store, what: &str, profile: &Profile) -> Result<bool> {

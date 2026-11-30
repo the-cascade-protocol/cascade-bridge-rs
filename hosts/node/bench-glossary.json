@@ -26,6 +26,9 @@
     "dataset": {
       "sentence": "Putting the facts about a record into the store its queries run over."
     },
+    "record-table": {
+      "sentence": "Running the adapter's record-table queries on each record's own dataset, and adding the rows they construct beside the record's triples for its mappings and findings queries to read. Indexing the record's own triples is timed as index."
+    },
     "output-validation": {
       "sentence": "Checking each record's output against the vocabulary's SHACL shapes."
     },
