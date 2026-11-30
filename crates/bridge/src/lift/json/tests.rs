@@ -31,6 +31,7 @@ mod reading_a_json_document_as_records {
             let reading = Reading {
                 element: None,
                 breaking: &[],
+                positions: false,
                 envelopes: Vec::new(),
                 named: None,
             };
@@ -52,6 +53,7 @@ mod reading_a_json_document_as_records {
             let reading = Reading {
                 element: None,
                 breaking: &[],
+                positions: false,
                 envelopes: vec![&any, &other, &set],
                 named: None,
             };
@@ -70,6 +72,7 @@ mod reading_a_json_document_as_records {
             let reading = Reading {
                 element: None,
                 breaking: &[],
+                positions: false,
                 envelopes: vec![&set, &whole],
                 named: Some(1),
             };
@@ -86,6 +89,7 @@ mod reading_a_json_document_as_records {
             let reading = Reading {
                 element: None,
                 breaking: &[],
+                positions: false,
                 envelopes: vec![&set],
                 named: None,
             };

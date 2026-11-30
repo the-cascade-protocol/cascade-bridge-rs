@@ -36,6 +36,8 @@ pub(crate) struct Reading<'a> {
     pub(crate) element: Option<&'a str>,
     /// The adapter's `bridge:elementNameBreakingText`.
     pub(crate) breaking: &'a [String],
+    /// The adapter's `bridge:liftsPositionAmongSameNamedSiblings`.
+    pub(crate) positions: bool,
     pub(crate) envelopes: Vec<&'a Admission>,
     pub(crate) named: Option<usize>,
 }

@@ -5,6 +5,8 @@ use super::{member, name, store_of, triple, Unit, FX, RDF, XYZ};
 use crate::decode::{normalise_attribute_value, normalise_line_endings, XML_SPACE};
 use crate::error::{Error, Result};
 use crate::syntax::Syntax;
+use crate::terms::BRIDGE_POSITION_FROM_ONE_AMONG_SAME_NAMED_SIBLINGS;
+use oxigraph::model::vocab::xsd;
 use oxigraph::model::{BlankNode, Literal, NamedNode, Quad};
 use oxigraph::store::Store;
 use quick_xml::events::Event;
@@ -161,6 +163,8 @@ struct Builder {
     fx_root: NamedNode,
     text_content: NamedNode,
     text_decoded_from_base64: NamedNode,
+    /// Where the adapter asks for each element's position among its same-named siblings.
+    position: Option<NamedNode>,
     document_element: Option<String>,
     document_step: Option<Step>,
     raw: String,
@@ -168,7 +172,7 @@ struct Builder {
 }
 
 impl Builder {
-    fn new(unit_name: Option<String>, breaking: &[String]) -> Result<Self> {
+    fn new(unit_name: Option<String>, breaking: &[String], positions: bool) -> Result<Self> {
         Ok(Self {
             unit_name,
             stack: Vec::new(),
@@ -184,6 +188,12 @@ impl Builder {
             fx_root: NamedNode::new(format!("{FX}root"))?,
             text_content: NamedNode::new(TEXT_CONTENT)?,
             text_decoded_from_base64: NamedNode::new(TEXT_DECODED_FROM_BASE64)?,
+            position: match positions {
+                true => Some(NamedNode::new(
+                    BRIDGE_POSITION_FROM_ONE_AMONG_SAME_NAMED_SIBLINGS,
+                )?),
+                false => None,
+            },
             document_element: None,
             document_step: None,
             raw: String::new(),
@@ -317,6 +327,13 @@ impl Builder {
             };
             self.unit.push(slot);
             self.unit.push(triple(&id, rdf_type, element.type_iri));
+            if let Some(predicate) = &self.position {
+                self.unit.push(triple(
+                    &id,
+                    predicate.clone(),
+                    Literal::new_typed_literal(position.to_string(), xsd::INTEGER),
+                ));
+            }
             self.unit
                 .extend(attribute_triples(&id, &element.attributes));
             let breaks_text = self.breaking.contains(element.local);
@@ -452,39 +469,47 @@ pub(crate) fn lift_slice<'a>(
     bytes: &'a [u8],
     unit: Option<&str>,
 ) -> Result<Lift<Box<dyn BufRead + 'a>>> {
-    lift_slice_breaking(bytes, unit, &[])
+    lift_slice_breaking(bytes, unit, &[], false)
 }
 
-/// As `lift_slice`, each element named in `breaking` breaking text.
+/// As `lift_slice`, each element named in `breaking` breaking text, and each
+/// element's position among its same-named siblings written where `positions`.
 #[cfg(test)]
 pub(crate) fn lift_slice_breaking<'a>(
     bytes: &'a [u8],
     unit: Option<&str>,
     breaking: &[String],
+    positions: bool,
 ) -> Result<Lift<Box<dyn BufRead + 'a>>> {
-    lift_text(crate::decode::decode(bytes)?, unit, breaking)
+    lift_text(crate::decode::decode(bytes)?, unit, breaking, positions)
 }
 
 pub(crate) fn lift_text<'a>(
     text: Cow<'a, str>,
     unit: Option<&str>,
     breaking: &[String],
+    positions: bool,
 ) -> Result<Lift<Box<dyn BufRead + 'a>>> {
     let reader: Box<dyn BufRead + 'a> = match text {
         Cow::Borrowed(text) => Box::new(Cursor::new(text.as_bytes())),
         Cow::Owned(text) => Box::new(Cursor::new(text.into_bytes())),
     };
-    Lift::new(reader, unit, breaking)
+    Lift::new(reader, unit, breaking, positions)
 }
 
 impl<R: BufRead> Lift<R> {
-    pub(crate) fn new(reader: R, unit: Option<&str>, breaking: &[String]) -> Result<Self> {
+    pub(crate) fn new(
+        reader: R,
+        unit: Option<&str>,
+        breaking: &[String],
+        positions: bool,
+    ) -> Result<Self> {
         let mut reader = NsReader::from_reader(reader);
         reader.config_mut().expand_empty_elements = true;
         Ok(Self {
             reader,
             buffer: Vec::new(),
-            builder: Builder::new(unit.map(str::to_owned), breaking)?,
+            builder: Builder::new(unit.map(str::to_owned), breaking, positions)?,
             done: false,
         })
     }
