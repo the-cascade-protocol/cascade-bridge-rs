@@ -2,11 +2,11 @@
 // alternatives of each other.
 use crate::error::{Error, Result};
 use crate::terms::{
-    BRIDGE_ADDRESS_NOT_ONE_NODE, BRIDGE_AT, BRIDGE_GAP, BRIDGE_THIS_RECORD, BRIDGE_VERSION_NOT_KEPT,
-    DCTERMS_CONFORMS_TO, JSON_POINTER, OA_ANNOTATION, OA_CLASSIFYING, OA_FRAGMENT_SELECTOR,
-    OA_HAS_BODY, OA_HAS_SELECTOR, OA_HAS_SOURCE, OA_HAS_TARGET, OA_MOTIVATED_BY, OA_REFINED_BY,
-    OA_XPATH_SELECTOR, RDF_TYPE, RDF_VALUE, SH_FOCUS_NODE, SH_INFO, SH_RESULT_PATH,
-    SH_RESULT_SEVERITY, SH_VALUE, SH_VIOLATION, SH_WARNING,
+    BRIDGE_ADDRESS_NOT_ONE_NODE, BRIDGE_AT, BRIDGE_GAP, BRIDGE_THIS_RECORD,
+    BRIDGE_VERSION_NOT_KEPT, DCTERMS_CONFORMS_TO, JSON_POINTER, OA_ANNOTATION, OA_CLASSIFYING,
+    OA_FRAGMENT_SELECTOR, OA_HAS_BODY, OA_HAS_SELECTOR, OA_HAS_SOURCE, OA_HAS_TARGET,
+    OA_MOTIVATED_BY, OA_REFINED_BY, OA_XPATH_SELECTOR, RDF_TYPE, RDF_VALUE, SH_FOCUS_NODE, SH_INFO,
+    SH_RESULT_PATH, SH_RESULT_SEVERITY, SH_VALUE, SH_VIOLATION, SH_WARNING,
 };
 use oxrdf::{BlankNode, GraphName, Literal, NamedNode, NamedOrBlankNode, Quad, Term};
 use std::collections::{HashMap, HashSet};
@@ -450,7 +450,9 @@ pub(crate) fn refusals_taken_out(
         match (refusal, quad.predicate.as_str()) {
             (None, BRIDGE_AT) => {
                 let node = &quad.subject;
-                return refuses(format!("writes bridge:at on {node}, which has no bridge:gap"));
+                return refuses(format!(
+                    "writes bridge:at on {node}, which has no bridge:gap"
+                ));
             }
             (None, _) | (Some(_), BRIDGE_GAP) => {}
             (Some(node), BRIDGE_AT) if literal && at.insert(node) => {}
@@ -458,9 +460,9 @@ pub(crate) fn refusals_taken_out(
             (Some(_), _) => return refuses(format!("writes {quad} on a refusal")),
         }
     }
-    Ok(mapped.into_iter().partition(|q| {
-        !matches!(&q.subject, NamedOrBlankNode::BlankNode(node) if refusals.contains(node))
-    }))
+    Ok(mapped.into_iter().partition(
+        |q| !matches!(&q.subject, NamedOrBlankNode::BlankNode(node) if refusals.contains(node)),
+    ))
 }
 
 /// Each refusal as the findings query constructing its finding would.
