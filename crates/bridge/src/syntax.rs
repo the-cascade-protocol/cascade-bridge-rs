@@ -102,6 +102,7 @@ impl Syntax {
                 Cow::Borrowed(text),
                 reading.element,
                 reading.breaking,
+                reading.positions,
             )?)),
             Self::Json => Ok(Box::new(lift::json::lift(text, reading)?)),
         }

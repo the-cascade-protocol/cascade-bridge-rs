@@ -2,6 +2,9 @@ use super::{lift_slice, lift_slice_breaking};
 use crate::fixtures::{specification, specification_names};
 use crate::rdf::canonical_lines;
 use crate::syntax::Syntax;
+use oxigraph::model::vocab::xsd;
+use oxigraph::model::{Literal, Term};
+use oxigraph::sparql::{QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
 use oxrdf::Quad;
 use oxrdfio::{RdfFormat, RdfParser};
@@ -28,6 +31,9 @@ const BREAKING_VECTORS: [&str; 3] = [
     "text-with-element-breaks-table",
 ];
 const BREAKING: [&str; 5] = ["br", "paragraph", "td", "th", "tr"];
+
+/// Each vector whose manifest entry asks for positions among same-named siblings.
+const POSITION_VECTORS: [&str; 1] = ["position-among-same-named-siblings"];
 
 const VECTORS: &str = "fixtures/lift";
 
@@ -75,8 +81,9 @@ fn document_element(xml: &[u8]) -> String {
     }
 }
 
-fn lift_whole(xml: &[u8], breaking: &[String]) -> BTreeSet<String> {
-    let mut lift = lift_slice_breaking(xml, Some(&document_element(xml)), breaking).expect("lift");
+fn lift_whole(xml: &[u8], breaking: &[String], positions: bool) -> BTreeSet<String> {
+    let root = document_element(xml);
+    let mut lift = lift_slice_breaking(xml, Some(&root), breaking, positions).expect("lift");
     let record = lift
         .next_unit()
         .expect("record")
@@ -132,6 +139,15 @@ _:second <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://sparql.xyz/fa
 _:second <http://sparql.xyz/facade-x/data/id> "2" .
 "#;
 
+const POSITION_OF_THE_ENTRY_HOLDING_A_CODE: &str = r#"
+SELECT ?n WHERE {
+  ?entry a <http://sparql.xyz/facade-x/data/entry> ;
+    <https://ns.cascadeprotocol.org/bridge/v1-draft#positionFromOneAmongSameNamedSiblings> ?n ;
+    ?slot ?code .
+  ?code a <http://sparql.xyz/facade-x/data/code> .
+}
+"#;
+
 fn attribute(xml: &[u8], local: &str) -> Vec<String> {
     let predicate = format!("http://sparql.xyz/facade-x/data/{local}");
     lift_slice(xml, None)
@@ -176,7 +192,11 @@ mod tests {
                         true => BREAKING.map(str::to_owned).to_vec(),
                         false => Vec::new(),
                     };
-                    assert_vector(&name, lift_whole(&vector(&name, "xml"), &breaking));
+                    let positions = POSITION_VECTORS.contains(&name.as_str());
+                    assert_vector(
+                        &name,
+                        lift_whole(&vector(&name, "xml"), &breaking, positions),
+                    );
                 }
             }
 
@@ -205,7 +225,7 @@ mod tests {
                     );
                     assert_graph(
                         &format!("the {name} vector"),
-                        lift_whole(&vector(files, "xml"), &[]),
+                        lift_whole(&vector(files, "xml"), &[], false),
                         parsed(&vector(files, "nt")),
                     );
                 }
@@ -241,6 +261,34 @@ mod tests {
                     lines(&lift.into_skeleton().expect("skeleton")),
                     parsed(SKELETON.as_bytes()),
                 );
+            }
+
+            /// a query reads an element's position among its same-named siblings without counting
+            #[test]
+            fn a_query_reads_an_element_s_position_among_its_same_named_siblings_without_counting(
+            ) {
+                let xml = b"<section><entry/><entry/><note/><entry><code/></entry></section>";
+                let record = lift_slice_breaking(xml, Some("section"), &[], true)
+                    .expect("lift")
+                    .next_unit()
+                    .expect("record")
+                    .expect("the section");
+                let query = spargebra::SparqlParser::new()
+                    .parse_query(POSITION_OF_THE_ENTRY_HOLDING_A_CODE)
+                    .expect("the query");
+                let QueryResults::Solutions(solutions) = SparqlEvaluator::new()
+                    .for_query(query)
+                    .on_store(&record.store)
+                    .execute()
+                    .expect("evaluated")
+                else {
+                    panic!("a SELECT");
+                };
+                let positions: Vec<Option<Term>> = solutions
+                    .map(|solution| solution.expect("solution").get("n").cloned())
+                    .collect();
+                let three = Term::from(Literal::new_typed_literal("3", xsd::INTEGER));
+                assert_eq!(positions, [Some(three)]);
             }
 
             #[test]

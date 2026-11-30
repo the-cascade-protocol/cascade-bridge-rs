@@ -53,6 +53,8 @@ terms! {
     BRIDGE_TEST_MANIFEST = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "testManifest";
     BRIDGE_ELEMENT_NAME_OF_EACH_RECORD = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "elementNameOfEachRecord";
     BRIDGE_ELEMENT_NAME_BREAKING_TEXT = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "elementNameBreakingText";
+    BRIDGE_LIFTS_POSITION_AMONG_SAME_NAMED_SIBLINGS = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "liftsPositionAmongSameNamedSiblings";
+    BRIDGE_POSITION_FROM_ONE_AMONG_SAME_NAMED_SIBLINGS = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "positionFromOneAmongSameNamedSiblings";
     BRIDGE_REQUIRES_PROFILE = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "requiresProfile";
     BRIDGE_MAPPING = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "mapping";
     BRIDGE_FINDINGS_QUERY = "https://ns.cascadeprotocol.org/bridge/v1-draft#", "findingsQuery";

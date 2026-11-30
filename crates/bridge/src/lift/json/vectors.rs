@@ -52,6 +52,7 @@ pub(super) fn skeleton(text: &str, path: &str) -> BTreeSet<String> {
     let reading = Reading {
         element: None,
         breaking: &[],
+        positions: false,
         envelopes: vec![&admission],
         named: Some(0),
     };

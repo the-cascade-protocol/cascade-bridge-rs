@@ -29,6 +29,7 @@ pub(crate) struct Prepared {
     pub(crate) syntax: Syntax,
     unit: Option<String>,
     breaking: Vec<String>,
+    positions: bool,
     mappings: Vec<Query>,
     findings_queries: Vec<Query>,
     document_table_queries: Vec<Query>,
@@ -276,6 +277,7 @@ fn prepared(
         syntax,
         unit,
         breaking: adapter.element_names_breaking_text.clone(),
+        positions: adapter.lifts_position_among_same_named_siblings,
         mappings: queries.mappings,
         findings_queries: queries.findings,
         document_table_queries: queries.document_table,
@@ -425,6 +427,7 @@ fn reading<'a>(prepared: &'a Prepared, named: Option<usize>) -> Reading<'a> {
     Reading {
         element: prepared.unit.as_deref(),
         breaking: &prepared.breaking,
+        positions: prepared.positions,
         envelopes: prepared
             .envelopes
             .iter()

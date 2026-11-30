@@ -5,7 +5,8 @@ use crate::terms::{
     BRIDGE_DETECT_QUERY, BRIDGE_DOCUMENT_SCHEMA, BRIDGE_DOCUMENT_TABLE_QUERY,
     BRIDGE_DOC_ROOT_ELEMENT_NAME, BRIDGE_DOC_ROOT_MEMBER_NAME, BRIDGE_DOC_ROOT_MEMBER_VALUE,
     BRIDGE_ELEMENT_NAME_BREAKING_TEXT, BRIDGE_ELEMENT_NAME_OF_EACH_RECORD, BRIDGE_ENVELOPE,
-    BRIDGE_FINDINGS_QUERY, BRIDGE_GAP_SCHEME, BRIDGE_JSON_PATH_OF_EACH_RECORD, BRIDGE_MAPPING,
+    BRIDGE_FINDINGS_QUERY, BRIDGE_GAP_SCHEME, BRIDGE_JSON_PATH_OF_EACH_RECORD,
+    BRIDGE_LIFTS_POSITION_AMONG_SAME_NAMED_SIBLINGS, BRIDGE_MAPPING,
     BRIDGE_PATH_OF_TYPE_ID_BELOW_NODE, BRIDGE_RECORD_TABLE_QUERY, BRIDGE_REQUIRES_PROFILE,
     BRIDGE_SOURCE_MEDIA_TYPE, BRIDGE_SOURCE_SCHEMA, BRIDGE_TABLE, BRIDGE_TEST_MANIFEST,
     BRIDGE_VOCABULARY_FILE, RDF_FIRST, RDF_NIL, RDF_REST, RDF_TYPE, SCHEMA_ABOUT,
@@ -56,6 +57,7 @@ pub(crate) struct Adapter {
     pub(crate) version: Option<String>,
     pub(crate) element_name_of_each_record: Option<String>,
     pub(crate) element_names_breaking_text: Vec<String>,
+    pub(crate) lifts_position_among_same_named_siblings: bool,
     pub(crate) source_schema: Option<String>,
     /// Paths in the checkout the engine command is given, not files of the crate.
     pub(crate) vocabulary_files: Vec<String>,
@@ -271,6 +273,12 @@ fn crate_read(metadata: &[u8], root: &str) -> Result<Adapter> {
             &root_subject,
             BRIDGE_ELEMENT_NAME_BREAKING_TEXT,
         )?,
+        lifts_position_among_same_named_siblings: one(
+            &graph,
+            &root_subject,
+            BRIDGE_LIFTS_POSITION_AMONG_SAME_NAMED_SIBLINGS,
+        )?
+        .is_some_and(|value| value == "true"),
         source_media_type: one(&graph, &root_subject, BRIDGE_SOURCE_MEDIA_TYPE)?,
         source_schema: one(&graph, &root_subject, BRIDGE_SOURCE_SCHEMA)?,
         vocabulary_files: values(&graph, &root_subject, BRIDGE_VOCABULARY_FILE)?,
