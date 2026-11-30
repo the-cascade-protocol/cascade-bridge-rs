@@ -98,8 +98,10 @@ impl<'a> Dataset<'a> {
         if self.unfilled.get().is_some() {
             self.own.extend(rows.iter().cloned())?;
         }
+        if let Some(tree) = self.tree.get_mut() {
+            tree.add(rows.iter().cloned().map(Ok))?;
+        }
         self.rows.extend(rows);
-        self.tree.take();
         Ok(())
     }
 
