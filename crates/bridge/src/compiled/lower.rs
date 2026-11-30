@@ -7,7 +7,8 @@ use super::{
     Aggregate, Edge, Expr, Group, Key, Kind, Note, Pattern, Place, Plan, Reach, Step, Walk,
 };
 use oxigraph::model::vocab::xsd;
-use oxigraph::model::{BlankNode, Literal, NamedNode, NamedNodeRef, Term};
+use oxigraph::model::{BlankNode, GraphName, Literal, NamedNode, NamedNodeRef, Quad, Term};
+use oxigraph::store::Store;
 use oxiri::Iri;
 use spargebra::algebra::{
     AggregateExpression, AggregateFunction, Expression, GraphPattern, PropertyPathExpression,
@@ -410,7 +411,7 @@ impl Lowering {
             return self.choice(path, edges, out);
         }
         let mut walks = walked(path.path, false)?;
-        let (subject, object) = (self.place(path.subject)?, self.place(path.object)?);
+        let (subject, object) = (self.matched(path.subject)?, self.matched(path.object)?);
         path.starts?;
         let (from, to) = if path.flipped {
             (object, subject)
@@ -432,7 +433,8 @@ impl Lowering {
     ) -> Result<(), String> {
         let mut taken = Vec::new();
         for &(edge, backwards) in edges {
-            let (mut subject, mut object) = (self.place(path.subject)?, self.place(path.object)?);
+            let (mut subject, mut object) =
+                (self.matched(path.subject)?, self.matched(path.object)?);
             if backwards {
                 std::mem::swap(&mut subject, &mut object);
             }
@@ -457,17 +459,7 @@ impl Lowering {
     }
 
     fn patterns(&mut self, patterns: &[TriplePattern]) -> Result<Vec<Pattern>, String> {
-        let pending = patterns
-            .iter()
-            .map(|triple| self.triple(triple))
-            .collect::<Result<Vec<_>, _>>()?;
-        if pending
-            .iter()
-            .any(|t| !exact(&t.subject) || !exact(&t.object))
-        {
-            return Err("a literal in a pattern of a datatype a store matches by value".to_owned());
-        }
-        Ok(pending)
+        patterns.iter().map(|triple| self.triple(triple)).collect()
     }
 
     /// The pattern a lookup answers most narrowly first, until what `until` names is
@@ -522,10 +514,18 @@ impl Lowering {
 
     fn triple(&mut self, triple: &TriplePattern) -> Result<Pattern, String> {
         Ok(Pattern {
-            subject: self.place(&triple.subject)?,
+            subject: self.matched(&triple.subject)?,
             predicate: self.predicate(&triple.predicate),
-            object: self.place(&triple.object)?,
+            object: self.matched(&triple.object)?,
         })
+    }
+
+    /// A place a lookup matches, its literal in the form the store matches it by.
+    fn matched(&mut self, term: &TermPattern) -> Result<Place, String> {
+        match term {
+            TermPattern::Literal(literal) => Ok(Place::Const(stored(literal)?)),
+            term => self.place(term),
+        }
     }
 
     fn predicate(&mut self, predicate: &NamedNodePattern) -> Place {
@@ -778,9 +778,21 @@ fn value(cell: &Option<GroundTerm>) -> Result<Option<Term>, String> {
     }
 }
 
-/// Whether a place is matched by its term.
-fn exact(place: &Place) -> bool {
-    !matches!(place, Place::Const(Term::Literal(l)) if !by_term(l))
+/// The literal as a store gives it back, which is the one term the store matches every
+/// lexical form of its value to, and how a record's own quads reach its tree.
+fn stored(literal: &Literal) -> Result<Term, String> {
+    if by_term(literal) {
+        return Ok(Term::from(literal.clone()));
+    }
+    let store = Store::new().map_err(|e| e.to_string())?;
+    let node = NamedNode::new_unchecked("urn:x");
+    let quad = Quad::new(node.clone(), node, literal.clone(), GraphName::DefaultGraph);
+    store.insert(&quad).map_err(|e| e.to_string())?;
+    match store.iter().next() {
+        Some(Ok(quad)) => Ok(quad.object),
+        Some(Err(e)) => Err(e.to_string()),
+        None => Err("a literal a store did not keep".to_owned()),
+    }
 }
 
 /// Oxigraph stores a literal of these datatypes as its value, so a pattern or a join

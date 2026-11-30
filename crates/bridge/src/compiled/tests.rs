@@ -593,16 +593,6 @@ const DECLINED: &[(&str, &str, &str)] = &[
         "a group reads a variable only the groups around it bind",
     ),
     (
-        "an integer in a pattern",
-        "CONSTRUCT { ?s :p ?o } WHERE { ?s :id ?o . ?s :size 07 }",
-        "a literal in a pattern of a datatype a store matches by value",
-    ),
-    (
-        "a date in a pattern",
-        "CONSTRUCT { ?s :p ?o } WHERE { ?s :id ?o . ?s :size \"2020-01-01\"^^xsd:date }",
-        "a literal in a pattern of a datatype a store matches by value",
-    ),
-    (
         "an integer in VALUES",
         "CONSTRUCT { ?s :p ?o } WHERE { ?s :id ?o . VALUES ?o { 07 } }",
         "a literal in VALUES of a datatype a join matches by value",
@@ -959,6 +949,14 @@ mod choosing_how_queries_are_executed {
                 }
             }
             assert_eq!(dropped, ["SUBSTR(?v, 0, 2)", "1 / 0", "xsd:integer(?v)"]);
+        }
+
+        #[test]
+        fn answers_an_integer_in_a_pattern_compiled_with_the_rows_of_a_filter_equating_it() {
+            let pattern = "CONSTRUCT { ?i :sized :three } WHERE { ?i :size 03 }";
+            let filtered = "CONSTRUCT { ?i :sized :three } WHERE { ?i :size ?n FILTER(?n = 3) }";
+            assert!(answers_alike(pattern), "{pattern} answers nothing");
+            assert_eq!(compiled(pattern, &graph()), Ok(evaluated(filtered, &graph())));
         }
 
         #[test]
