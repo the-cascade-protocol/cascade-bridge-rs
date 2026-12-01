@@ -4,24 +4,8 @@ The Cascade Bridge for Rust: it runs Cascade Bridge Adapters. The contract is
 the Cascade Bridge Specification, `the-cascade-protocol/cascade-bridge-spec`, and this
 repository is one implementation of it, never a second statement of it.
 
-## Documentation is a defect until proven otherwise
-
-Anything that restates something else goes stale, so the default is to write
-nothing. What something is and what it must do is carried, in this order, by:
-
-1. **A name** that makes a comment unnecessary: a crate, a module, a type, a
-   function, a test.
-2. **Structure**: the crates, the modules, the types and what they let through.
-3. **A test** whose name is the sentence and whose assertion is the rule.
-4. **An error's sentence**, because a failing run prints it.
-5. **Prose**, only for what none of the above can hold, and as short as it goes.
-
-So:
-
 - **No comment or doc comment that restates a name, a signature, a test or
   another file.** Rename instead.
-- **No reference by number, count, position or line**: "the three stages",
-  "below", `run.rs:120`. Name the thing, or link it.
 - **No reasoning in files.** Why a change was made, and the alternative it did
   not take, go in the commit message.
 - **Deleting prose is always in scope**, in any change, and preferred to editing it.
@@ -48,16 +32,10 @@ So:
 - **Each unit gets a store of its own**, so no query can reach into another
   record.
 - **Every dependency is pinned exactly**, and `Cargo.lock` is committed.
-- **Every query is read once per `prepare`**:
-  `reads_each_query_of_the_adapter_once_per_prepare`.
 
 ## Conventions
 
-- `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`,
-  `sh package/build.sh`, `cargo test`, `cargo test -p cascade-bridge-cli --test node_host`,
-  `node --test package/tests/`, and with the specification and the vocabulary checked out beside
-  this repository `cargo test -p cascade-bridge --lib given_the_specification_s_ -- --include-ignored`.
-  CI runs them all. build.sh is the one build step: it builds the package in
+- build.sh is the one build step: it builds the package in
   `package/dist` that `node_host` and the Node tests load, and `cargo test`
   never builds or installs anything.
 - Conventional commits. Impersonal.
