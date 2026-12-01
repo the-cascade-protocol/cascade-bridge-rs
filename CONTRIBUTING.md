@@ -1,6 +1,6 @@
 # Contributing to cascade-bridge-rs
 
-Thank you for helping. This is the Cascade Bridge for Rust: it runs Cascade Bridge Adapters. The contract is the
+The contract is the
 [Cascade Bridge Specification](https://github.com/the-cascade-protocol/cascade-bridge-spec), and this repository is one
 implementation of it, never a second statement of it. Where the specification is silent or wrong, the fix is a pull
 request there. [`CLAUDE.md`](CLAUDE.md) holds the rules a change here follows.
@@ -14,8 +14,6 @@ version with its `rustfmt` and `clippy` components, and `rustup` installs them t
 WebAssembly target for the package build and the wasm lint:
 
 ```sh
-git clone git@github.com:<you>/cascade-bridge-rs.git
-cd cascade-bridge-rs
 rustup target add wasm32-unknown-unknown
 ```
 
@@ -30,34 +28,13 @@ for those.
 
 ## Run the checks
 
-These are the checks CI runs, written as plain `cargo` and `node` so you can run them without CI's extra tooling.
-
-```sh
-cargo fmt --all --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo clippy --locked -p cascade-bridge-wasm --target wasm32-unknown-unknown -- -D warnings
-sh package/build.sh
-cargo test --locked
-cargo test --locked -p cascade-bridge-cli --test node_host -- --include-ignored
-cargo test --locked -p cascade-bridge --lib given_the_specification_s_ -- --include-ignored
-node --test package/tests/
-```
-
 `cargo fmt --all` fixes formatting. `sh package/build.sh` builds the WebAssembly package into `package/dist`, which the
 `node_host` test and the Node tests load; `cargo test` never builds or installs anything, so build first.
 `sh package/build.sh --fast` skips the slow optimisation, and is what the `compatibility` check uses.
 
 ## What a pull request must pass
 
-All of these must be green before a merge. Their names are required status checks, so do not rename a job in a pull
-request.
-
-- **`tests, format and lints`**: `cargo fmt --check`, clippy for the host and for WebAssembly with warnings as errors,
-  and `cargo test`.
-- **`compatibility`**: builds the package, runs the specification's compatibility tool with your pull request and the
-  counterparts it names, runs the test suites and the Node tests, type-checks the package's TypeScript consumer, and
-  fails when a shipped adapter query falls back to stock Oxigraph.
-- **`ready-to-merge`**: holds a pull request until every pull request it depends on can merge (see "A change that spans two repositories").
+The job names are required status checks, so do not rename a job in a pull request.
 
 A pull request from this repository also gets a `build-<commit>` pre-release from the `publish` workflow, which is what
 other repositories read when they depend on your change. A pull request from a fork gets none. The release holds the
