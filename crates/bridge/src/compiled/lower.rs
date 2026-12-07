@@ -7,7 +7,9 @@ use super::{
     Aggregate, Edge, Expr, Group, Key, Kind, Note, Pattern, Place, Plan, Reach, Step, Walk,
 };
 use oxigraph::model::vocab::xsd;
-use oxigraph::model::{BlankNode, GraphName, Literal, NamedNode, NamedNodeRef, Quad, Term};
+use oxigraph::model::{
+    BlankNode, GraphName, Literal, NamedNode, NamedNodeRef, NamedOrBlankNode, Quad, Term,
+};
 use oxigraph::store::Store;
 use oxiri::Iri;
 use spargebra::algebra::{
@@ -787,21 +789,37 @@ fn stored(literal: &Literal) -> Result<Term, String> {
 /// Each object of a by-value datatype in the form a store gives it back, so quads taken
 /// in as written match a plan as a record's own quads do.
 pub(crate) fn as_stored(quads: &mut [Quad]) -> Result<(), String> {
-    let mut store = None;
-    for quad in quads {
-        let Term::Literal(literal) = &quad.object else {
+    let by_value =
+        |quad: &Quad| matches!(&quad.object, Term::Literal(literal) if !by_term(literal));
+    let predicate = NamedNode::new_unchecked("urn:x");
+    let asked = quads
+        .iter()
+        .enumerate()
+        .filter(|(_, quad)| by_value(quad))
+        .map(|(index, quad)| {
+            let subject = NamedNode::new_unchecked(format!("urn:x:{index}"));
+            Quad::new(
+                subject,
+                predicate.clone(),
+                quad.object.clone(),
+                GraphName::DefaultGraph,
+            )
+        })
+        .collect::<Vec<_>>();
+    if asked.is_empty() {
+        return Ok(());
+    }
+    let store = Store::new().map_err(|e| e.to_string())?;
+    store.extend(asked).map_err(|e| e.to_string())?;
+    for kept in store.iter() {
+        let kept = kept.map_err(|e| e.to_string())?;
+        let NamedOrBlankNode::NamedNode(subject) = &kept.subject else {
             continue;
         };
-        if by_term(literal) {
-            continue;
-        }
-        if store.is_none() {
-            store = Some(Store::new().map_err(|e| e.to_string())?);
-        }
-        if let Some(store) = &store {
-            let object = kept(store, literal)?;
-            quad.object = object;
-        }
+        let index = subject.as_str()["urn:x:".len()..]
+            .parse::<usize>()
+            .map_err(|e| e.to_string())?;
+        quads[index].object = kept.object;
     }
     Ok(())
 }
