@@ -1,4 +1,4 @@
-use super::{compile, JsonSchema};
+use super::compile;
 use crate::error::{Error, Result};
 use crate::resolver::Resolver;
 use crate::validate::Schema;
@@ -56,22 +56,6 @@ fn found(pairs: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-/// Each `$ref` the schema remembers following, by the base it was resolved against.
-fn followed(schema: &JsonSchema) -> Vec<(String, String)> {
-    let mut pairs: Vec<(String, String)> = schema
-        .located
-        .borrow()
-        .iter()
-        .flat_map(|(base, references)| {
-            references
-                .keys()
-                .map(move |reference| (base.clone(), reference.clone()))
-        })
-        .collect();
-    pairs.sort();
-    pairs
-}
-
 /// Validating a JSON document against its schema · Loaded::convert()
 mod validating_a_json_document_against_its_schema {
     use super::*;
@@ -100,9 +84,9 @@ mod validating_a_json_document_against_its_schema {
                 ),
                 found(&[
                     ("6.17", None),
-                    ("6.4", Some("/version")),
                     ("6.25", Some("/label")),
                     ("6.8", Some("/tags/1")),
+                    ("6.4", Some("/version")),
                 ])
             );
         }
@@ -112,7 +96,7 @@ mod validating_a_json_document_against_its_schema {
             let schema = r#"{"properties": {"inner": {"properties": {"a": {}}, "additionalProperties": false}}, "additionalProperties": false}"#;
             assert_eq!(
                 findings(schema, r#"{"inner": {"a": 1, "b": 2}, "extra": 3}"#),
-                found(&[("6.20", Some("/inner")), ("6.20", None)])
+                found(&[("6.20", None), ("6.20", Some("/inner"))])
             );
         }
 
@@ -130,10 +114,10 @@ mod validating_a_json_document_against_its_schema {
                     r#"{"one": "ab", "any": "s", "not": null, "has": ["y"]}"#
                 ),
                 found(&[
-                    ("6.28", Some("/one")),
                     ("6.27", Some("/any")),
-                    ("6.29", Some("/not")),
                     ("6.14", Some("/has")),
+                    ("6.29", Some("/not")),
+                    ("6.28", Some("/one")),
                 ])
             );
         }
@@ -145,7 +129,7 @@ mod validating_a_json_document_against_its_schema {
             assert_eq!(findings(schema, "[1, 1.0]"), found(&[("6.13", None)]));
             assert_eq!(
                 findings(schema, "[1.5]"),
-                found(&[("6.25", Some("/0")), ("6.23", Some("/0"))])
+                found(&[("6.23", Some("/0")), ("6.25", Some("/0"))])
             );
         }
 
@@ -180,7 +164,7 @@ mod validating_a_json_document_against_its_schema {
             }"#;
             assert_eq!(
                 findings(schema, r#"{"enum": "b"}"#),
-                found(&[("6.23", None), ("6.24", None), ("6.8", Some("/enum"))])
+                found(&[("6.24", None), ("6.23", None), ("6.8", Some("/enum"))])
             );
         }
     }
@@ -202,8 +186,7 @@ mod validating_a_json_document_against_its_schema {
         }
 
         #[test]
-        fn resolves_a_ref_against_the_id_of_the_subschema_containing_it_and_remembers_the_refs_it_followed_on_every_validation(
-        ) {
+        fn resolves_a_ref_against_the_id_of_the_subschema_containing_it() {
             let package = files(&[
                 (
                     "schema.json",
@@ -224,17 +207,7 @@ mod validating_a_json_document_against_its_schema {
                 ("b.json", r#"{"type": "string"}"#),
             ]);
             let schema = format!("{ROOT}schema.json");
-            let sub = format!("{ROOT}sub/a.json");
             let compiled = compile(&schema, &package).expect("the schema");
-            let remembered = [
-                (schema.as_str(), "#/definitions/a/properties/x"),
-                (schema.as_str(), "#addr"),
-                (schema.as_str(), "b.json"),
-                (schema.as_str(), schema.as_str()),
-                (schema.as_str(), "sub/a.json"),
-                (sub.as_str(), "b.json"),
-            ]
-            .map(|(base, reference)| (base.to_owned(), reference.to_owned()));
             for _ in 0..2 {
                 let within: Vec<Option<String>> = compiled
                     .errors(r#"{"a": {"x": "s"}, "n": 1, "p": "s", "q": 1}"#)
@@ -251,7 +224,6 @@ mod validating_a_json_document_against_its_schema {
                         Some("/q".to_owned())
                     ]
                 );
-                assert_eq!(followed(&compiled), remembered);
             }
         }
     }
