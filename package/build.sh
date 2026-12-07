@@ -95,7 +95,7 @@ node package/wasm-names.mjs drop target_features "$built" "$staged/linked.wasm"
 "$bindgen_root/bin/wasm-bindgen" --target web --out-name cascade_bridge --out-dir "$staged" "$staged/linked.wasm"
 rm "$staged/linked.wasm"
 if [ "$profile" = wasm ]; then
-  features="--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue"
+  features="--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue --enable-simd"
   "$opt" -O3 -g --strip-producers $features "$staged/cascade_bridge_bg.wasm" -o "$staged/cascade_bridge_bg.names.wasm"
   "$opt" -O3 --strip-debug --strip-producers $features "$staged/cascade_bridge_bg.wasm" -o "$staged/cascade_bridge_bg.wasm"
   node package/wasm-names.mjs "$staged/cascade_bridge_bg.wasm" "$staged/cascade_bridge_bg.names.wasm"
