@@ -13,18 +13,17 @@ You need git and Rust through `rustup`. [`rust-toolchain.toml`](rust-toolchain.t
 
 ```sh
 cargo fmt --all --check
-cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked --all-features
+cargo test --locked
 ```
 
 ## What a pull request must pass
 
 The job names are required status checks, so do not rename a job in a pull request.
 
-- `tests, format and lints`: the four commands above.
-- `compatibility`: each adapter's own check, `sh check.sh` in its repository, with the adapter built on your checkout
-  of this crate.
+- `tests, format and lints`: the three commands above.
+- `compatibility`: each adapter's own check, `sh adapter.sh check` in its repository, with the adapter built on your
+  checkout of this crate and checked by your checkout's `adapter/` scripts.
 - `ready-to-merge`: holds a pull request until each one it depends on can merge.
 
 ## Commits and pull requests

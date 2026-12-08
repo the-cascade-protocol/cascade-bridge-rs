@@ -1,0 +1,41 @@
+name: adapter release
+description: >-
+  Puts the artifact `adapter` in the build-<commit> pre-release of a commit, and deletes the
+  builds of the pull request's earlier heads. It checks out no code.
+inputs:
+  commit:
+    description: The commit the adapter was built from.
+    required: true
+  pull:
+    description: The number of the pull request, where there is one.
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v7
+      with:
+        name: adapter
+        path: ${{ runner.temp }}
+    - shell: sh
+      env:
+        GH_TOKEN: ${{ github.token }}
+        COMMIT: ${{ inputs.commit }}
+        PULL: ${{ inputs.pull }}
+      run: |
+        set -eu
+        tag="build-$COMMIT"
+        # A run made again finds the commit's release there, and puts this build in it.
+        if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          gh release upload "$tag" "$RUNNER_TEMP/adapter.tgz" --repo "$GITHUB_REPOSITORY" --clobber
+        else
+          gh release create "$tag" "$RUNNER_TEMP/adapter.tgz" \
+            --repo "$GITHUB_REPOSITORY" --target "$COMMIT" --title "$tag" \
+            --notes "Pull request: ${PULL:-none}" --prerelease --latest=false
+        fi
+        [ -n "$PULL" ] || exit 0
+        gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+          --jq ".[] | select(.prerelease and .tag_name != \"$tag\" and (.body // \"\") == \"Pull request: $PULL\") | .tag_name" |
+          while read -r stale; do
+            gh release delete "$stale" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          done

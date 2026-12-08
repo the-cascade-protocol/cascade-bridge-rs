@@ -14,11 +14,17 @@ The adapters, each built with this crate into one WebAssembly module of its own:
 
 - `convert`: one document in; its graph as N-Triples, its findings, and, where the caller asks, the places nothing
   carried and what the document breaks of its format's schema.
-- The shared rules, in `crates/convert/src/rules.rs`, each with its vectors in `crates/convert/vectors/`: what it is
-  given and what it must write.
+- The shared rules, in `src/rules.rs`, each with its vectors in `vectors/`: what it is given and what it must write.
 - How a record and a version are named.
 - Reading XML into the same tree a JSON document is, so that every rule and path works on both.
-- The check of a document against a JSON Schema (feature `json-schema`) or an XML Schema (feature `xsd`).
+- What every adapter writes the same way, in `src/write.rs` and `src/organization.rs`: a quantity, a range's bounds,
+  a padded time, why a value is absent, and an organization's name, roles and duplicates.
+- What every adapter is shipped as: the module for JavaScript (`wasm_module!`) and the command-line program
+  (`cli::main`), each made from an adapter in a line.
+- The scripts an adapter is built, packed and checked with, in `adapter/`. An adapter runs them through its own
+  `adapter.sh`, at the commit of this repository it is built on.
+- The steps of an adapter's workflow, in `.github/actions/adapter-*`: its check, its build, the release of a build
+  and the pruning of a closed pull request's. An adapter's workflow names them at that same commit.
 
 ## Status: DRAFT
 

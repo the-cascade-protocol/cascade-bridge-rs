@@ -11,7 +11,7 @@ repositories, and each builds this crate into its own module.
 
 - **The crate knows no source format.** What only FHIR or only C-CDA needs is in that adapter's repository. A rule two
   adapters need is here, once, with its vectors.
-- **A shared rule is specified by its vectors**, in `crates/convert/vectors/`: what it is given and what it must write.
+- **A shared rule is specified by its vectors**, in `vectors/`: what it is given and what it must write.
   A change to a rule changes its vectors first.
 - **The same document gives the same bytes, everywhere.** Nothing is fetched, nothing is random, and nothing reads a
   filesystem: a caller hands the crate the document's octets and the adapter its files' text. A clock is read only

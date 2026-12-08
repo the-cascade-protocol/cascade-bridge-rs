@@ -1,0 +1,13 @@
+name: adapter check
+description: The whole check of the adapter that is checked out in the working directory.
+runs:
+  using: composite
+  steps:
+    - uses: Swatinem/rust-cache@v2
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 24
+    - run: sh adapter.sh check
+      shell: sh

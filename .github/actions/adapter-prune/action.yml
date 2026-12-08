@@ -1,0 +1,20 @@
+name: adapter prune
+description: Deletes every build of a pull request. It checks out no code.
+inputs:
+  pull:
+    description: The number of the pull request.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: sh
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PULL: ${{ inputs.pull }}
+      run: |
+        set -eu
+        gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+          --jq ".[] | select(.prerelease and (.body // \"\") == \"Pull request: $PULL\") | .tag_name" |
+          while read -r stale; do
+            gh release delete "$stale" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          done
