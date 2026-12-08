@@ -243,6 +243,7 @@ dependencies = [
  "sha2",
  "urlencoding",
  "uuid",
+ "web-time",
 ]
 
 [[package]]
@@ -261,6 +262,17 @@ dependencies = [
  "cascade-convert",
  "regex",
  "serde_json",
+]
+
+[[package]]
+name = "cascade-convert-wasm"
+version = "0.1.0"
+dependencies = [
+ "cascade-convert",
+ "cascade-convert-fhir-r4",
+ "dlmalloc",
+ "js-sys",
+ "wasm-bindgen",
 ]
 
 [[package]]

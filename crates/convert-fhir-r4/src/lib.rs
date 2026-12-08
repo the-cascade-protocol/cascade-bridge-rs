@@ -33,34 +33,45 @@ pub fn rule(name: &str) -> Option<cascade_convert::Make> {
 }
 
 impl FhirR4 {
-    /// Reads the adapter from a folder: its code systems, its vital signs, and one table per
-    /// kind of record.
+    /// Reads the adapter from a folder: every `.yaml` and `.ttl` file in it.
     pub fn load(folder: &Path) -> Result<Self, String> {
-        let read = |path: &Path| {
-            std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
+        let mut files = BTreeMap::new();
+        let listed =
+            std::fs::read_dir(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+        for path in listed.filter_map(|entry| Some(entry.ok()?.path())) {
+            let ending = path.extension().and_then(|ending| ending.to_str());
+            let name = path.file_name().and_then(|name| name.to_str());
+            if let (Some("yaml" | "ttl"), Some(name)) = (ending, name) {
+                let text = std::fs::read_to_string(&path)
+                    .map_err(|error| format!("{}: {error}", path.display()))?;
+                files.insert(name.to_owned(), text);
+            }
+        }
+        Self::from_files(&files)
+    }
+
+    /// Makes the adapter from its files by name: `code-systems.ttl`, `vital-signs.ttl`, and one
+    /// `.yaml` table per kind of record.
+    pub fn from_files(files: &BTreeMap<String, String>) -> Result<Self, String> {
+        let read = |name: &str| {
+            files
+                .get(name)
+                .ok_or_else(|| format!("the adapter has no {name}"))
         };
         let mut codes = CodeSystems::from_turtle(
-            &read(&folder.join("code-systems.ttl"))?,
+            read("code-systems.ttl")?,
             &format!("{GAPS}codeSystems"),
             &format!("{GAPS}absentReasonCodes"),
         )?;
         codes.list(
             observation::VITAL_SIGNS,
-            notations(
-                &read(&folder.join("vital-signs.ttl"))?,
-                &format!("{GAPS}vitalSigns"),
-            )?,
+            notations(read("vital-signs.ttl")?, &format!("{GAPS}vitalSigns"))?,
         );
-        let mut files: Vec<_> = std::fs::read_dir(folder)
-            .map_err(|error| format!("{}: {error}", folder.display()))?
-            .filter_map(|entry| Some(entry.ok()?.path()))
-            .filter(|path| path.extension().is_some_and(|ending| ending == "yaml"))
-            .collect();
-        files.sort();
         let files: Vec<String> = files
             .iter()
-            .map(|file| read(file))
-            .collect::<Result<_, _>>()?;
+            .filter(|(name, _)| name.ends_with(".yaml"))
+            .map(|(_, text)| text.clone())
+            .collect();
         let tables = Table::load(&files, &PREFIXES, &rule)?;
         let kinds = tables
             .iter()

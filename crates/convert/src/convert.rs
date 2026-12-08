@@ -4,7 +4,8 @@ use crate::term;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt::Write;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const SPECIALIZATION_OF: &str = "http://www.w3.org/ns/prov#specializationOf";
