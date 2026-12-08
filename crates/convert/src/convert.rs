@@ -1,0 +1,181 @@
+use crate::naming::ni_name;
+use crate::rule::{Adapter, Ctx, Finding, Object, Out, Statement, Subject};
+use crate::term;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::fmt::Write;
+use std::time::{Duration, Instant};
+
+const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+const SPECIALIZATION_OF: &str = "http://www.w3.org/ns/prov#specializationOf";
+/// What a version is written as while its content is hashed.
+const THIS_VERSION: &str = "urn:cascade:this-version";
+
+pub struct Converted {
+    /// The graph as N-Triples.
+    pub graph: String,
+    pub triples: usize,
+    pub findings: Vec<Finding>,
+    pub records: usize,
+    /// Behaviour not built yet that the document called for, and how often.
+    pub not_built: BTreeMap<String, usize>,
+    pub timings: Vec<(&'static str, Duration)>,
+}
+
+struct Names<'a> {
+    record: &'a str,
+    version: &'a str,
+    arrival: usize,
+}
+
+impl Statement<'_> {
+    /// The statement as one N-Triples line.
+    fn write(&self, names: &Names, into: &mut String) {
+        match &self.subject {
+            Subject::Record => into.extend(["<", names.record, ">"]),
+            Subject::Version => into.extend(["<", names.version, ">"]),
+            Subject::Node(fragment) => into.extend(["<", names.version, "#", fragment, ">"]),
+            Subject::Arrival => into.push_str(&format!("_:arrival{}", names.arrival)),
+        }
+        into.extend([" <", self.predicate, "> "]);
+        match &self.object {
+            Object::Term(term) => write!(into, "{term}").expect("a String takes any text"),
+            Object::Node(fragment) => into.extend(["<", names.version, "#", fragment, ">"]),
+        }
+        into.push_str(" .\n");
+    }
+
+    fn is_content(&self) -> bool {
+        matches!(self.subject, Subject::Version | Subject::Node(_))
+    }
+}
+
+pub fn convert(bytes: &[u8], adapter: &dyn Adapter) -> Result<Converted, String> {
+    let mut timings = Vec::new();
+    let mut clock = Instant::now();
+    let mut lap = |name: &'static str, clock: &mut Instant| {
+        timings.push((name, clock.elapsed()));
+        *clock = Instant::now();
+    };
+
+    let named = ni_name(bytes);
+    lap("hash the document", &mut clock);
+    let document: Value = serde_json::from_slice(bytes)
+        .map_err(|error| format!("the document is not JSON: {error}"))?;
+    lap("parse", &mut clock);
+    if !adapter.accepts(&document) {
+        return Err("the adapter does not read this document".to_owned());
+    }
+    let (records, index) = adapter.records(&document, &named);
+    lap("find the records", &mut clock);
+
+    let tables = adapter.tables();
+    let every = tables.iter().find(|table| table.kind == "all");
+    let mut graph = String::new();
+    let mut triples = 0;
+    let mut findings = Vec::new();
+    let mut not_built = BTreeMap::new();
+    let mut statements: Vec<Statement> = Vec::new();
+    for (arrival, record) in records.iter().enumerate() {
+        let table = &tables[record.table];
+        let class = table
+            .class
+            .as_deref()
+            .ok_or_else(|| format!("the table of {} names no class", table.kind))?;
+        statements.clear();
+        statements.push(Statement {
+            subject: Subject::Record,
+            predicate: RDF_TYPE,
+            object: term::iri(class).into(),
+        });
+        statements.push(Statement {
+            subject: Subject::Version,
+            predicate: SPECIALIZATION_OF,
+            object: term::iri(record.name.as_str()).into(),
+        });
+        let ctx = Ctx {
+            record,
+            index: &index,
+            codes: adapter.codes(),
+            document: &named,
+        };
+        for row in every
+            .into_iter()
+            .flat_map(|table| &table.rows)
+            .chain(&table.rows)
+        {
+            let mut out = Out {
+                statements: &mut statements,
+                findings: &mut findings,
+                not_built: &mut not_built,
+                record,
+                on: row.on,
+            };
+            row.path.walk(record.resource, &mut |value, pointer| {
+                row.rule.apply(value, pointer, &ctx, &mut out)
+            });
+        }
+        if record.step.contains("/contained/") {
+            *not_built
+                .entry("a contained record's own selector".to_owned())
+                .or_default() += 1;
+        }
+
+        // A version is named by its content: each statement one line, the version written as a
+        // placeholder, the lines in order and each once.
+        let unnamed = Names {
+            record: &record.name,
+            version: THIS_VERSION,
+            arrival,
+        };
+        let mut content: Vec<(String, &Statement)> = statements
+            .iter()
+            .filter(|statement| statement.is_content())
+            .map(|statement| {
+                let mut line = String::new();
+                statement.write(&unnamed, &mut line);
+                (line, statement)
+            })
+            .collect();
+        content.sort_unstable_by(|one, other| one.0.cmp(&other.0));
+        content.dedup_by(|one, other| one.0 == other.0);
+        let hashed: String = content.iter().map(|(line, _)| line.as_str()).collect();
+        let version = ni_name(hashed.as_bytes());
+
+        let names = Names {
+            record: &record.name,
+            version: &version,
+            arrival,
+        };
+        let others = statements
+            .iter()
+            .filter(|statement| !statement.is_content());
+        for statement in others.chain(content.iter().map(|(_, statement)| *statement)) {
+            statement.write(&names, &mut graph);
+            triples += 1;
+        }
+        graph.push_str(&format!(
+            "_:arrival{arrival} <https://ns.cascadeprotocol.org/bridge/v1-draft#arrivedAs> <{version}> .\n\
+             _:arrival{arrival} <http://www.w3.org/ns/oa#hasSource> <{named}> .\n\
+             _:arrival{arrival} <http://www.w3.org/ns/prov#wasDerivedFrom> <{named}> .\n\
+             _:arrival{arrival} <http://www.w3.org/ns/prov#wasGeneratedBy> _:conversion .\n\
+             _:arrival{arrival} <http://www.w3.org/ns/oa#hasSelector> _:selector{arrival} .\n\
+             _:selector{arrival} <{RDF_TYPE}> <http://www.w3.org/ns/oa#FragmentSelector> .\n\
+             _:selector{arrival} <http://purl.org/dc/terms/conformsTo> <https://www.rfc-editor.org/rfc/rfc6901> .\n\
+             _:selector{arrival} <http://www.w3.org/1999/02/22-rdf-syntax-ns#value> "
+        ));
+        writeln!(graph, "{} .", term::text(record.selector.as_str()))
+            .expect("a String takes any text");
+        triples += 8;
+    }
+    lap("run the rows and name the versions", &mut clock);
+
+    Ok(Converted {
+        graph,
+        triples,
+        findings,
+        records: records.len(),
+        not_built,
+        timings,
+    })
+}

@@ -1,0 +1,105 @@
+use oxttl::TurtleParser;
+use regex::Regex;
+use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
+
+static ABSOLUTE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"^[A-Za-z][A-Za-z0-9+.-]*:[^\s<>"{}|\\^`]+$"#).expect("a regular expression")
+});
+
+const IN_SCHEME: &str = "http://www.w3.org/2004/02/skos/core#inScheme";
+const NOTATION: &str = "http://www.w3.org/2004/02/skos/core#notation";
+const HIDDEN_LABEL: &str = "http://www.w3.org/2004/02/skos/core#hiddenLabel";
+const CODING_SYSTEM_URI: &str = "https://ns.cascadeprotocol.org/cascade#codingSystemUri";
+const URI_SPACE: &str = "http://rdfs.org/ns/void#uriSpace";
+
+/// The code systems a coding's system is read as, and the stem of the IRIs its codes are written as.
+#[derive(Default)]
+pub struct CodeSystems {
+    by_oid: HashMap<String, String>,
+    by_other_name: HashMap<String, String>,
+    stems: HashMap<String, String>,
+    absent_reasons: HashSet<String>,
+}
+
+impl CodeSystems {
+    /// Reads the adapter's vocabulary file: each concept of the scheme `systems` is a code system,
+    /// with its URI, its OID as a notation, the names it is also written by as hidden labels and
+    /// the stem of its codes' IRIs; each concept of the scheme `absent_reasons` is a reason a
+    /// value is absent.
+    pub fn from_turtle(turtle: &str, systems: &str, absent_reasons: &str) -> Result<Self, String> {
+        let mut said: HashMap<String, Vec<(String, String)>> = HashMap::new();
+        for triple in TurtleParser::new().for_slice(turtle) {
+            let triple = triple.map_err(|error| error.to_string())?;
+            let object = match &triple.object {
+                oxrdf::Term::NamedNode(node) => node.as_str().to_owned(),
+                oxrdf::Term::Literal(literal) => literal.value().to_owned(),
+                _ => continue,
+            };
+            said.entry(triple.subject.to_string())
+                .or_default()
+                .push((triple.predicate.as_str().to_owned(), object));
+        }
+        let mut read = CodeSystems::default();
+        for (subject, statements) in &said {
+            let all = |predicate: &'static str| {
+                statements
+                    .iter()
+                    .filter(move |(stated, _)| stated == predicate)
+                    .map(|(_, object)| object)
+            };
+            if all(IN_SCHEME).any(|scheme| scheme == absent_reasons) {
+                read.absent_reasons
+                    .insert(subject.trim_matches(['<', '>']).to_owned());
+            }
+            if !all(IN_SCHEME).any(|scheme| scheme == systems) {
+                continue;
+            }
+            let Some(uri) = all(CODING_SYSTEM_URI).next() else {
+                continue;
+            };
+            for oid in all(NOTATION) {
+                read.by_oid.insert(oid.clone(), uri.clone());
+            }
+            for name in all(HIDDEN_LABEL) {
+                read.by_other_name.insert(name.clone(), uri.clone());
+            }
+            if let Some(stem) = all(URI_SPACE).next() {
+                read.stems.insert(uri.clone(), stem.clone());
+            }
+        }
+        Ok(read)
+    }
+
+    /// The system a written one is read as: the listed system of its OID or of a name the list
+    /// gives as not preferred, else as written. One that is no absolute URI is read as none.
+    pub fn read(&self, written: &str) -> Option<String> {
+        if !ABSOLUTE.is_match(written) {
+            return None;
+        }
+        let cased = match written.get(..8) {
+            Some(prefix) if prefix.eq_ignore_ascii_case("urn:oid:") => {
+                format!("urn:oid:{}", &written[8..])
+            }
+            _ => written.to_owned(),
+        };
+        let oid = cased.strip_prefix("urn:oid:").unwrap_or(&cased);
+        Some(
+            self.by_oid
+                .get(oid)
+                .or_else(|| self.by_other_name.get(&cased))
+                .cloned()
+                .unwrap_or(cased),
+        )
+    }
+
+    /// The IRI of a code in a system the list gives a stem for.
+    pub fn code_iri(&self, system: &str, code: &str) -> Option<String> {
+        let stem = self.stems.get(system)?;
+        Some(format!("{stem}{}", urlencoding::encode(code)))
+    }
+
+    pub fn is_absent_reason(&self, iri: &str) -> bool {
+        self.absent_reasons.contains(iri)
+    }
+}

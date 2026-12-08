@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/bridge", "crates/bridge-cli", "crates/bridge-wasm"]
+members = ["crates/bridge", "crates/bridge-cli", "crates/bridge-wasm", "crates/convert", "crates/convert-fhir-r4", "crates/convert-cli"]
 resolver = "2"
 
 [workspace.package]

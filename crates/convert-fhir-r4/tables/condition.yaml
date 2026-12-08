@@ -1,0 +1,24 @@
+kind: Condition
+from: { resourceType: Condition }
+becomes: cascade:ProblemOrDiagnosis
+
+rows:
+  - { path: $.code, predicate: cascade:conditionName, rule: label }
+  - { path: "$.code.coding[*]", predicate: cascade:conditionCode, rule: coding,
+      with: { other: cascade:conditionCodeInOtherSystem } }
+  - { path: $.code, predicate: cascade:conditionCode, rule: absent-reason }
+  - { path: "$.clinicalStatus.coding[*]", predicate: cascade:clinicalStatus, rule: code-in-system,
+      with: { system: http://terminology.hl7.org/CodeSystem/condition-clinical },
+      gap: fhirr4:statusCodeOutsideItsSystem }
+  - { path: "$.verificationStatus.coding[*]", predicate: cascade:verificationStatus, rule: code-in-system,
+      with: { system: http://terminology.hl7.org/CodeSystem/condition-ver-status },
+      gap: fhirr4:statusCodeOutsideItsSystem }
+  - { path: $.category, predicate: cascade:conditionCategory, rule: first-category-in-system,
+      with: { system: http://terminology.hl7.org/CodeSystem/condition-category },
+      gap: fhirr4:conditionCategoryOutsideConditionCategorySystem }
+  - { path: $.onsetDateTime, predicate: cascade:onsetDate, rule: date }
+  - { path: $.abatementDateTime, predicate: cascade:abatementDate, rule: date }
+  - { path: "$.note[*].text", predicate: cascade:addedNoteText, rule: text }
+  - { path: "$.identifier[*]", rule: not-carried, with: { holding: value },
+      gap: fhirr4:businessIdentifierNotCarried }
+  - { path: $.recordedDate, rule: not-carried, gap: fhirr4:conditionRecordedDateNotCarried }

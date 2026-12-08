@@ -1,0 +1,15 @@
+[package]
+name = "cascade-convert-cli"
+description = "Runs cascade-convert on one document from the command line."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "cascade-convert"
+path = "src/main.rs"
+
+[dependencies]
+cascade-convert = { path = "../convert" }
+cascade-convert-fhir-r4 = { path = "../convert-fhir-r4" }

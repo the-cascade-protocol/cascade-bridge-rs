@@ -1,0 +1,190 @@
+use crate::path::Path;
+use crate::rule::Rule;
+use serde::Deserialize;
+use std::collections::BTreeMap;
+
+/// Where a row writes: on the record's version unless it says otherwise.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum On {
+    #[default]
+    Version,
+    Record,
+    Arrival,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TableFile {
+    kind: String,
+    #[serde(default)]
+    from: BTreeMap<String, String>,
+    becomes: Option<String>,
+    /// The gap a rule's refusals are reported under where a row names none, by the rule's name.
+    #[serde(default)]
+    gaps: BTreeMap<String, String>,
+    rows: Vec<RowFile>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RowFile {
+    /// The resource itself where the row names no path.
+    #[serde(default = "whole")]
+    path: String,
+    predicate: Option<String>,
+    rule: String,
+    #[serde(default)]
+    with: BTreeMap<String, String>,
+    gap: Option<String>,
+    #[serde(default)]
+    on: On,
+}
+
+fn whole() -> String {
+    "$".to_owned()
+}
+
+pub struct Table {
+    /// The kind of record its rows are for; `all` is every kind's.
+    pub kind: String,
+    /// The `resourceType` a resource of this kind states.
+    pub resource_type: Option<String>,
+    /// The class a record of this kind is.
+    pub class: Option<String>,
+    pub rows: Vec<Row>,
+}
+
+pub struct Row {
+    pub path: Path,
+    pub on: On,
+    /// The row's rule, holding what the row gave it.
+    pub rule: Box<dyn Rule>,
+}
+
+/// Makes a rule from what a row gives it, or says what the row lacks.
+pub type Make = fn(&mut Params) -> Result<Box<dyn Rule>, String>;
+
+/// What a row gives its rule. A rule takes what it needs as it is made; a row that gives it
+/// anything it did not take is refused, so a misspelt or misplaced parameter never loads.
+pub struct Params<'a> {
+    rule: &'a str,
+    predicate: Option<String>,
+    gap: Option<String>,
+    with: BTreeMap<String, String>,
+    prefixes: &'a [(&'a str, &'a str)],
+}
+
+impl Params<'_> {
+    pub fn predicate(&mut self) -> Result<String, String> {
+        self.predicate.take().ok_or_else(|| {
+            format!(
+                "the rule {} writes, and the row names no predicate",
+                self.rule
+            )
+        })
+    }
+
+    pub fn gap(&mut self) -> Result<String, String> {
+        self.gap.take().ok_or_else(|| {
+            format!(
+                "the rule {} can refuse a value, and neither the row nor the tables name its gap",
+                self.rule
+            )
+        })
+    }
+
+    pub fn text(&mut self, name: &str) -> Result<String, String> {
+        self.optional(name)
+            .ok_or_else(|| format!("the rule {} needs `{name}`", self.rule))
+    }
+
+    pub fn optional(&mut self, name: &str) -> Option<String> {
+        self.with.remove(name)
+    }
+
+    /// A parameter that is an IRI, which the row may write as a prefixed name.
+    pub fn optional_iri(&mut self, name: &str) -> Option<String> {
+        self.optional(name).map(|iri| expand(&iri, self.prefixes))
+    }
+}
+
+/// A prefixed name as its IRI; anything else as written.
+fn expand(name: &str, prefixes: &[(&str, &str)]) -> String {
+    match name.split_once(':') {
+        Some((prefix, local)) => match prefixes.iter().find(|(known, _)| *known == prefix) {
+            Some((_, namespace)) => format!("{namespace}{local}"),
+            None => name.to_owned(),
+        },
+        None => name.to_owned(),
+    }
+}
+
+impl Table {
+    /// Reads an adapter's tables, each a YAML file, and makes every row's rule. `rule` finds a
+    /// rule by its name.
+    pub fn load(
+        files: &[String],
+        prefixes: &[(&str, &str)],
+        rule: &dyn Fn(&str) -> Option<Make>,
+    ) -> Result<Vec<Table>, String> {
+        let files: Vec<TableFile> = files
+            .iter()
+            .map(|yaml| serde_saphyr::from_str(yaml).map_err(|error| error.to_string()))
+            .collect::<Result<_, _>>()?;
+        let gaps: BTreeMap<&str, &str> = files
+            .iter()
+            .flat_map(|file| &file.gaps)
+            .map(|(rule, gap)| (rule.as_str(), gap.as_str()))
+            .collect();
+        let mut tables = Vec::new();
+        for file in &files {
+            let mut rows = Vec::new();
+            for row in &file.rows {
+                let refused =
+                    |why: String| format!("{}, the row at `{}`: {why}", file.kind, row.path);
+                let make =
+                    rule(&row.rule).ok_or_else(|| refused(format!("{} is no rule", row.rule)))?;
+                let mut params = Params {
+                    rule: &row.rule,
+                    predicate: row.predicate.as_deref().map(|name| expand(name, prefixes)),
+                    gap: row
+                        .gap
+                        .as_deref()
+                        .or_else(|| gaps.get(row.rule.as_str()).copied())
+                        .map(|name| expand(name, prefixes)),
+                    with: row.with.clone(),
+                    prefixes,
+                };
+                let made = make(&mut params).map_err(&refused)?;
+                if params.predicate.is_some() {
+                    return Err(refused(format!(
+                        "the rule {} writes nothing, and the row names a predicate",
+                        row.rule
+                    )));
+                }
+                if params.gap.is_some() && row.gap.is_some() {
+                    return Err(refused(format!(
+                        "the rule {} refuses nothing, and the row names a gap",
+                        row.rule
+                    )));
+                }
+                if let Some(name) = params.with.keys().next() {
+                    return Err(refused(format!("the rule {} takes no `{name}`", row.rule)));
+                }
+                rows.push(Row {
+                    path: Path::parse(&row.path).map_err(&refused)?,
+                    on: row.on,
+                    rule: made,
+                });
+            }
+            tables.push(Table {
+                kind: file.kind.clone(),
+                resource_type: file.from.get("resourceType").cloned(),
+                class: file.becomes.as_deref().map(|name| expand(name, prefixes)),
+                rows,
+            });
+        }
+        Ok(tables)
+    }
+}

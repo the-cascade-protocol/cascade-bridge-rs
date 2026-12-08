@@ -1,0 +1,16 @@
+# Rows every kind of record has.
+kind: all
+
+# The gap a shared rule's refusals are reported under, where a row names no other.
+gaps:
+  date: fhirr4:dateNotCarried
+  instant: fhirr4:dateNotCarried
+  coding: fhirr4:codingNotCarried
+  absent-reason: fhirr4:absentReasonNotCarried
+
+rows:
+  - { path: $.id,                predicate: cascade:sourceRecordId, rule: text, on: record }
+  - { path: $.meta.versionId,    predicate: pav:version,            rule: text, on: arrival }
+  - { path: $.meta.lastUpdated,  predicate: pav:lastUpdateOn,       rule: instant, on: arrival }
+  - { path: $.subject.reference, predicate: cascade:patient,        rule: patient-reference }
+  - { path: $.patient.reference, predicate: cascade:patient,        rule: patient-reference }

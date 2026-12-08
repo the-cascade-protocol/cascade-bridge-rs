@@ -1,0 +1,181 @@
+use crate::codes::CodeSystems;
+use crate::table::{On, Table};
+use crate::term::Term;
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap};
+
+/// One resource the adapter says is a record.
+pub struct Record<'d> {
+    /// Which of the adapter's tables is its kind's.
+    pub table: usize,
+    /// The record's IRI.
+    pub name: String,
+    /// Where the record stands in the document, a JSON Pointer: `/entry/3`.
+    pub selector: String,
+    /// From there to this resource: `/resource`, or `/resource/contained/0`.
+    pub step: String,
+    /// What stands at the selector.
+    pub envelope: &'d Value,
+    pub resource: &'d Value,
+}
+
+/// A resource the document holds at its top level, a record or not.
+pub struct Held<'d> {
+    pub selector: String,
+    pub resource_type: &'d str,
+    pub id: Option<&'d str>,
+    pub url: Option<&'d str>,
+}
+
+/// What a rule may ask of the whole document.
+#[derive(Default)]
+pub struct Index<'d> {
+    held: Vec<Held<'d>>,
+    by_url: HashMap<&'d str, Vec<usize>>,
+    by_type_and_id: HashMap<(&'d str, &'d str), Vec<usize>>,
+}
+
+impl<'d> Index<'d> {
+    pub fn hold(&mut self, held: Held<'d>) {
+        let place = self.held.len();
+        if let Some(url) = held.url {
+            self.by_url.entry(url).or_default().push(place);
+        }
+        if let Some(id) = held.id {
+            self.by_type_and_id
+                .entry((held.resource_type, id))
+                .or_default()
+                .push(place);
+        }
+        self.held.push(held);
+    }
+
+    pub fn at_url<'a>(&'a self, url: &str) -> impl Iterator<Item = &'a Held<'d>> + 'a {
+        self.by_url
+            .get(url)
+            .into_iter()
+            .flatten()
+            .map(|place| &self.held[*place])
+    }
+
+    pub fn of_type_and_id<'a>(
+        &'a self,
+        resource_type: &'a str,
+        id: &'a str,
+    ) -> impl Iterator<Item = &'a Held<'d>> + 'a {
+        self.by_type_and_id
+            .get(&(resource_type, id))
+            .into_iter()
+            .flatten()
+            .map(|place| &self.held[*place])
+    }
+}
+
+/// A value of the source that was not carried, and under which gap.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finding {
+    pub gap: String,
+    /// The record's selector.
+    pub record: String,
+    /// The JSON Pointer of the value, from the record.
+    pub at: String,
+    pub value: Option<Term>,
+}
+
+/// What a statement is about. A version has no name until its content is hashed, so a rule says
+/// which of these it means and the converter writes the name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Subject {
+    Record,
+    Version,
+    /// A node nested in the version, named by the version, `#` and this.
+    Node(String),
+    Arrival,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Object {
+    Term(Term),
+    /// A node nested in the version.
+    Node(String),
+}
+
+impl From<Term> for Object {
+    fn from(term: Term) -> Self {
+        Object::Term(term)
+    }
+}
+
+pub(crate) struct Statement<'t> {
+    pub(crate) subject: Subject,
+    pub(crate) predicate: &'t str,
+    pub(crate) object: Object,
+}
+
+pub struct Ctx<'a> {
+    pub record: &'a Record<'a>,
+    pub index: &'a Index<'a>,
+    pub codes: &'a CodeSystems,
+    /// The document's name.
+    pub document: &'a str,
+}
+
+/// Where a rule writes what it read and reports what it refused.
+pub struct Out<'o, 't> {
+    pub(crate) statements: &'o mut Vec<Statement<'t>>,
+    pub(crate) findings: &'o mut Vec<Finding>,
+    pub(crate) not_built: &'o mut BTreeMap<String, usize>,
+    pub(crate) record: &'o Record<'o>,
+    pub(crate) on: On,
+}
+
+impl<'t> Out<'_, 't> {
+    /// On what the row writes on: the version, unless the row says the record or the arrival.
+    pub fn write(&mut self, predicate: &'t str, object: impl Into<Object>) {
+        let subject = match self.on {
+            On::Version => Subject::Version,
+            On::Record => Subject::Record,
+            On::Arrival => Subject::Arrival,
+        };
+        self.write_on(subject, predicate, object);
+    }
+
+    pub fn write_on(&mut self, subject: Subject, predicate: &'t str, object: impl Into<Object>) {
+        self.statements.push(Statement {
+            subject,
+            predicate,
+            object: object.into(),
+        });
+    }
+
+    /// `pointer` is from the record's resource.
+    pub fn refuse(&mut self, gap: &str, pointer: &str, holding: Option<Term>) {
+        self.findings.push(Finding {
+            gap: gap.to_owned(),
+            record: self.record.selector.clone(),
+            at: format!("{}{pointer}", self.record.step),
+            value: holding,
+        });
+    }
+
+    /// Behaviour of today's adapter this converter does not have yet, counted so that a run says so.
+    pub fn not_built(&mut self, what: &str) {
+        *self.not_built.entry(what.to_owned()).or_default() += 1;
+    }
+}
+
+/// A row's rule: it holds what its row gave it, and reads one value at a time.
+pub trait Rule: Sync {
+    /// Reads `value`, which stands at `pointer` from the record's resource.
+    fn apply<'t>(&'t self, value: &Value, pointer: &str, ctx: &Ctx, out: &mut Out<'_, 't>);
+}
+
+pub trait Adapter {
+    fn accepts(&self, document: &Value) -> bool;
+    /// Which resources of the document are records, and what a rule may ask of the whole of it.
+    /// `named` is the document's name.
+    fn records<'d>(&self, document: &'d Value, named: &str) -> (Vec<Record<'d>>, Index<'d>);
+    /// The adapter's tables, one of the kind `all` for every record.
+    fn tables(&self) -> &[Table];
+    fn codes(&self) -> &CodeSystems;
+}
