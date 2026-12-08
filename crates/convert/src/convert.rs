@@ -5,7 +5,7 @@ use crate::rule::{Adapter, Ctx, Finding, Object, Out, Reads, Source, Statement, 
 use crate::term;
 use crate::xml;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 use std::time::Duration;
 use web_time::Instant;
@@ -15,6 +15,8 @@ const SOURCE_URL: &str = "https://ns.cascadeprotocol.org/cascade#sourceUrl";
 const SPECIALIZATION_OF: &str = "http://www.w3.org/ns/prov#specializationOf";
 /// What a version is written as while its content is hashed.
 const THIS_VERSION: &str = "urn:cascade:this-version";
+/// The gap of a version of a record that a document states and the graph does not hold.
+const VERSION_NOT_KEPT: &str = "https://ns.cascadeprotocol.org/bridge/v1-draft#versionNotKept";
 
 /// A place of the document no row carries: the kind of record it is in and the member names
 /// down to it, how many values stand there, and where the first of them is.
@@ -47,6 +49,16 @@ pub struct Converted {
     /// Behaviour not built yet that the document called for, and how often.
     pub not_built: BTreeMap<String, usize>,
     pub timings: Vec<(&'static str, Duration)>,
+}
+
+/// The version of a record the graph holds so far: whose it is, its name, and the octets and
+/// the triples of the graph that are its.
+struct Kept<'r, 'd> {
+    record: &'r crate::rule::Record<'d>,
+    version: String,
+    from: usize,
+    to: usize,
+    triples: usize,
 }
 
 pub(crate) struct Names<'a> {
@@ -380,6 +392,10 @@ pub fn convert_asking(
     let mut carried = Carried::default();
     let mut said_carried: Vec<String> = Vec::new();
     let mut left: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    // A document's graph holds one version of a record. Where two of its records have one name,
+    // the version whose name is least is kept, the first of them where they are the same, and
+    // each other is a finding at its record, holding the kept version's name.
+    let mut kept: HashMap<&str, Kept> = HashMap::new();
     for record in &records {
         let table = &tables[record.table];
         statements.clear();
@@ -445,7 +461,6 @@ pub fn convert_asking(
         let Some(class) = table.class.as_deref() else {
             continue;
         };
-        written += 1;
         statements.push(Statement {
             subject: Subject::Record,
             predicate: RDF_TYPE,
@@ -486,6 +501,30 @@ pub fn convert_asking(
         content.dedup_by(|one, other| one.0 == other.0);
         let hashed: String = content.iter().map(|(line, _)| line.as_str()).collect();
         let version = ni_name(hashed.as_bytes());
+        let not_kept = |at: &crate::rule::Record, kept: &str| Finding {
+            gap: VERSION_NOT_KEPT.to_owned(),
+            record: at.selector.clone(),
+            at: at.step.clone(),
+            value: Some(term::iri(kept)),
+        };
+        if let Some(earlier) = kept.remove(record.name.as_str()) {
+            if earlier.version <= version {
+                findings.push(not_kept(record, &earlier.version));
+                kept.insert(record.name.as_str(), earlier);
+                continue;
+            }
+            findings.push(not_kept(earlier.record, &version));
+            graph.replace_range(earlier.from..earlier.to, "");
+            let cut = earlier.to - earlier.from;
+            triples -= earlier.triples;
+            written -= 1;
+            for other in kept.values_mut().filter(|other| other.from >= earlier.to) {
+                other.from -= cut;
+                other.to -= cut;
+            }
+        }
+        written += 1;
+        let (from, triples_before) = (graph.len(), triples);
 
         let arrival = stable(&[&named, "arrival", &version, &record.selector]).to_string();
         let selector = stable(&[&named, "selector", &version, &record.place]).to_string();
@@ -534,6 +573,14 @@ pub fn convert_asking(
             term::text(place)
         )
         .expect("a String takes any text");
+        let now = Kept {
+            record,
+            version,
+            from,
+            to: graph.len(),
+            triples: triples - triples_before,
+        };
+        kept.insert(record.name.as_str(), now);
     }
     triples += described(adapter, &named, &import, &facts, &mut graph);
     lap("run the rows and name the versions", &mut clock);

@@ -999,6 +999,27 @@ pub fn read_decimal(written: &str) -> Option<String> {
 
 const SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
 
+/// An NDC as Cascade's 11 digits: the 10-digit label code with its hyphens, in one of the
+/// three segmentings the missing digit tells apart, or 11 digits. Ten digits with no hyphens,
+/// or anything else, are no code.
+pub fn ndc_digits(code: &str) -> Option<String> {
+    let digits = |text: &str| text.bytes().all(|byte| byte.is_ascii_digit());
+    let parts: Vec<&str> = code.split('-').collect();
+    match parts.as_slice() {
+        [whole] if whole.len() == 11 && digits(whole) => Some((*whole).to_owned()),
+        [labeler, product, package] if digits(labeler) && digits(product) && digits(package) => {
+            match (labeler.len(), product.len(), package.len()) {
+                (5, 4, 2) => Some(format!("{labeler}{product}{package}")),
+                (4, 4, 2) => Some(format!("0{labeler}{product}{package}")),
+                (5, 3, 2) => Some(format!("{labeler}0{product}{package}")),
+                (5, 4, 1) => Some(format!("{labeler}{product}0{package}")),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 /// Whether a media type names the type `text`, with no `charset` parameter other than UTF-8.
 pub fn names_text(media_type: &str) -> bool {
     let utf_8 = |charset: &str| {

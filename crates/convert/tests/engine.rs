@@ -1,6 +1,6 @@
 //! What the converter does for every adapter, shown on a small one: a document is
-//! `{ "items": [...] }`, each item a record of the kind its `kind` names, named
-//! `urn:example:record:<place>` and standing at `/items/<place>`.
+//! `{ "items": [...] }`, each item a record of the kind its `kind` names, standing at
+//! `/items/<place>` and named `urn:example:record:<place>`, or by its `named` where it has one.
 
 use cascade_convert::rules::shared;
 use cascade_convert::{
@@ -49,7 +49,10 @@ impl Adapter for Small {
                 .position(|table| table.resource_type.as_deref() == Some(kind))?;
             Some(Record {
                 table,
-                name: format!("urn:example:record:{place}"),
+                name: match item["named"].as_str() {
+                    Some(named) => format!("urn:example:record:{named}"),
+                    None => format!("urn:example:record:{place}"),
+                },
                 selector: format!("/items/{place}"),
                 step: String::new(),
                 envelope: item,
@@ -62,7 +65,7 @@ impl Adapter for Small {
     }
 
     fn reads(&self) -> &[&str] {
-        &["kind", "served"]
+        &["kind", "served", "named"]
     }
 
     fn called_by(&self) -> &[(&str, &str)] {
@@ -501,4 +504,74 @@ fn what_no_row_carries_is_worked_out_only_where_it_is_asked() {
     let document = json!({ "items": [{ "kind": "thing", "colour": "red" }] }).to_string();
     let converted = convert(document.as_bytes(), &adapter, None).unwrap();
     assert_eq!(converted.not_carried, []);
+}
+
+/// The versions a document's graph holds, and where it says a version was not kept, with the
+/// version kept in its place.
+fn versions(adapter: &Small, items: Value) -> (Vec<String>, Vec<(String, String)>) {
+    let document = json!({ "items": items }).to_string();
+    let converted = convert(document.as_bytes(), adapter, None).unwrap();
+    let versions = converted
+        .graph
+        .lines()
+        .filter_map(|line| line.split_once(&format!(" {SPECIALIZATION_OF} ")))
+        .map(|(version, _)| version.trim_matches(['<', '>']).to_owned())
+        .collect();
+    let not_kept = converted
+        .findings
+        .into_iter()
+        .filter(|finding| finding.gap.ends_with("#versionNotKept"))
+        .map(|finding| {
+            let kept = finding.value.expect("the kept version").to_string();
+            (finding.record, kept.trim_matches(['<', '>']).to_owned())
+        })
+        .collect();
+    (versions, not_kept)
+}
+
+#[test]
+fn of_two_records_with_one_name_the_version_named_least_is_kept_and_the_other_reported_at_its_record(
+) {
+    let adapter = Small::of(&[THING]);
+    let item = |name: &str| json!({ "kind": "thing", "named": "same", "name": name });
+    let alone = |name: &str| versions(&adapter, json!([item(name)])).0.remove(0);
+    let (one, other) = (alone("one"), alone("other"));
+    let (least, dropped_at) = if one < other {
+        (one, "/items/1")
+    } else {
+        (other, "/items/0")
+    };
+    let (kept, not_kept) = versions(&adapter, json!([item("one"), item("other")]));
+    assert_eq!(kept, vec![least.clone()]);
+    assert_eq!(not_kept, [(dropped_at.to_owned(), least.clone())]);
+    // Whichever comes first in the document.
+    let (kept, _) = versions(&adapter, json!([item("other"), item("one")]));
+    assert_eq!(kept, [least]);
+}
+
+#[test]
+fn of_two_records_with_one_name_and_one_version_the_first_is_kept() {
+    let adapter = Small::of(&[THING]);
+    let item = json!({ "kind": "thing", "named": "same", "name": "one" });
+    let (kept, not_kept) = versions(&adapter, json!([item.clone(), item]));
+    assert_eq!(kept.len(), 1);
+    assert_eq!(not_kept, [("/items/1".to_owned(), kept[0].clone())]);
+}
+
+#[test]
+fn a_record_whose_version_is_not_kept_leaves_the_records_after_it_as_they_were() {
+    let adapter = Small::of(&[THING]);
+    let item = |named: &str, name: &str| json!({ "kind": "thing", "named": named, "name": name });
+    let with = versions(
+        &adapter,
+        json!([
+            item("same", "one"),
+            item("last", "x"),
+            item("same", "other")
+        ]),
+    );
+    let last = versions(&adapter, json!([item("last", "x")])).0.remove(0);
+    assert_eq!(with.0.len(), 2);
+    assert!(with.0.contains(&last));
+    assert_eq!(with.1.len(), 1);
 }
