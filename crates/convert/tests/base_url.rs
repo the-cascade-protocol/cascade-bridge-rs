@@ -100,3 +100,73 @@ fn a_refusal_says_which_rule_and_never_the_url() {
         );
     }
 }
+
+#[test]
+fn the_rest_of_the_vocabularys_vectors_are_written_as_it_says() {
+    for (url, written) in [
+        ("https://[::1]:8443/r4", "https://[::1]:8443/r4"),
+        (
+            "https://fhir.example.org:08080/r4",
+            "https://fhir.example.org:8080/r4",
+        ),
+        (
+            "https://fhir.example.org:65535/r4",
+            "https://fhir.example.org:65535/r4",
+        ),
+        ("https://h.example/a%2Fb/r4", "https://h.example/a%2Fb/r4"),
+        ("https://h.example", "https://h.example"),
+        ("https://h.example:00000/r4", "https://h.example:0/r4"),
+        ("https://h.example:0000080/r4", "https://h.example:80/r4"),
+        (
+            "https://h.example/a/%2e%2e/b/%2E/r4",
+            "https://h.example/b/r4",
+        ),
+        ("https://h.example/%2e%2e/r4", "https://h.example/r4"),
+        ("https://h.example/a%zz/r4", "https://h.example/a%zz/r4"),
+        (
+            "https://h.example/r%C3%A9/\u{e9}",
+            "https://h.example/r%C3%A9/\u{e9}",
+        ),
+        ("https://[::FFFF:1.2.3.4]/r4", "https://[::ffff:1.2.3.4]/r4"),
+        ("http://[::1]:80/r4", "http://[::1]/r4"),
+        ("https://h_x.example/r4", "https://h_x.example/r4"),
+        ("https://h.example./r4", "https://h.example./r4"),
+        ("ftp://h.example/r4", "ftp://h.example/r4"),
+    ] {
+        assert_eq!(normal(url), written, "{url}");
+    }
+}
+
+#[test]
+fn the_rest_of_the_vocabularys_refusals_are_refused() {
+    for url in [
+        "https://fhir.example.org/r 4",
+        "https://fhir.example.org/r4\u{0}",
+        "https://fhir.example.org/r4\u{7f}",
+        "https://fhir.example.org/r4?",
+        "https://fhir.example.org/r4#x",
+        "https://fhir.example.org/r4#",
+        "https://user@fhir.example.org/r4",
+        "https://fhir.example.org:https/r4",
+        "//fhir.example.org/r4",
+        "https://fhir.example.org/r\t4",
+        "https://fhir.example.org/r4\n",
+        "https://\u{39f}\u{394}\u{39f}\u{3a3}.example.org/r4",
+        "https://a\u{2100}b/r4",
+        "https://[abc/r4",
+        "https://abc]/r4",
+        "https://[zzz]/r4",
+        "https://[]/r4",
+        "https://[fe80::1%25eth0]/r4",
+        "https://a%zz.example.org/r4",
+        "https://fhir.example.org:\u{664}\u{664}\u{663}/r4",
+        "https://fhir.example.org:65536/r4",
+        "https://[fe80::1%eth0]/r4",
+        "https:h.example/r4",
+        "a:1:2",
+        "https://[::1]x/r4",
+        "https://[1:2:3:4:5:6:7:8:9]/r4",
+    ] {
+        assert!(normalised_base_url(url).is_err(), "{url:?}");
+    }
+}

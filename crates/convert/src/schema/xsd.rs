@@ -262,9 +262,10 @@ fn directives(text: &str) -> Result<Vec<Directive>, roxmltree::Error> {
 /// location as a filesystem path: a double slash collapses, and natively the current directory
 /// goes in front of an IRI it does not take for absolute.
 fn key(location: &str) -> String {
-    let spelled = location.replace('\', "/");
-    match spelled.split_once("file:/") {
-        Some((_, path)) => format!("file:///{}", settled(path.split('/'))),
+    let spelled = location.replace('\\', "/");
+    let segments: Vec<&str> = spelled.split('/').collect();
+    match segments.iter().position(|segment| *segment == "file:") {
+        Some(at) => format!("file:///{}", settled(segments[at + 1..].iter().copied())),
         None => location.to_owned(),
     }
 }
@@ -408,5 +409,4 @@ mod tests {
         )]);
         assert!(Xsd::read(&alone, "list.xsd").is_err_and(|why| why.contains("item.xsd")));
     }
-
 }

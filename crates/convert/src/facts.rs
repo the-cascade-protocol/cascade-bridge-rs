@@ -189,7 +189,8 @@ fn without_dot_segments(path: &str) -> String {
     output.concat()
 }
 
-/// A server's base URL as every Bridge writes it: RFC 3986 sections 6.2.2 and 6.2.3, then every
+/// A server's base URL as the vocabulary's naming vectors write it: RFC 3986 sections 6.2.2 and
+/// 6.2.3, a path kept where it is no URI's path, then every
 /// trailing `/` removed. Refused: userinfo, a control character or space, a query or a fragment
 /// (empty ones too), no scheme, no host, a host that is not ASCII or not a registered name,
 /// bracketed IPv6 address or IPvFuture, and a port that is not ASCII digits or is above 65535.
