@@ -110,12 +110,16 @@ fn a_member_of_from_the_format_does_not_have_is_refused() {
 
 #[test]
 fn a_file_that_names_several_sources_is_one_table_of_its_rows_for_each() {
-    let table = "kind: Thing\nfrom: [{ type: thing, when: big }, { type: thing, when: small, at: things }]\nkey: [name]\nrows:\n  - { path: $.name, predicate: ex:name, rule: text }\n";
+    let table = "kind: Thing\nfrom: [{ type: thing, when: big }, { type: thing, when: small, at: things, with: { colour: red } }]\nkey: [name]\nrows:\n  - { path: $.name, predicate: ex:name, rule: text }\n";
     let tables = loaded(&[table]).unwrap();
     let said: Vec<_> = tables
         .iter()
         .map(|table| (table.when.as_deref(), table.at.as_deref(), &table.key))
         .collect();
+    assert_eq!(
+        tables[1].with.get("colour").map(String::as_str),
+        Some("red")
+    );
     let key = vec!["name".to_owned()];
     assert_eq!(
         said,

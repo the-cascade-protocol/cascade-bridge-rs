@@ -76,6 +76,9 @@ struct From {
     /// These things have only the table's own rows, none of those every kind has.
     #[serde(default)]
     alone: bool,
+    /// What else tells a thing of this kind, by names the adapter gives a meaning.
+    #[serde(default)]
+    with: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -127,6 +130,8 @@ pub struct Table {
     pub when: Option<String>,
     /// Where in a document things of this kind stand: a path the adapter reads.
     pub at: Option<String>,
+    /// What else tells a thing of this kind, by names the adapter gives a meaning.
+    pub with: BTreeMap<String, String>,
     /// For a record the source gives no id: the paths of what tells it from another of its
     /// kind. The adapter reads them.
     pub key: Vec<String>,
@@ -316,6 +321,7 @@ impl Table {
                     source_type: from.source_type.clone(),
                     when: from.when.clone(),
                     at: from.at.clone(),
+                    with: from.with.clone(),
                     key: file.key.clone(),
                     class: file.becomes.as_deref().map(|name| expand(name, prefixes)),
                     alone: file.alone || from.alone,
