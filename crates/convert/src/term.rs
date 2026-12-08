@@ -15,3 +15,8 @@ pub fn text(text: impl Into<String>) -> Term {
 pub fn typed(value: impl Into<String>, datatype: impl Into<String>) -> Term {
     Literal::new_typed_literal(value, NamedNode::new_unchecked(datatype)).into()
 }
+
+/// Whether a text may be written as an IRI.
+pub fn is_iri(text: &str) -> bool {
+    oxrdf::NamedNode::new(text).is_ok()
+}

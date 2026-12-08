@@ -203,6 +203,16 @@ impl<'t> Out<'_, 't> {
         });
     }
 
+    /// `pointer` is from the record's selector: for what stands beside the record's resource.
+    pub fn refuse_beside(&mut self, gap: &str, pointer: &str, holding: Option<Term>) {
+        self.findings.push(Finding {
+            gap: gap.to_owned(),
+            record: self.record.selector.clone(),
+            at: pointer.to_owned(),
+            value: holding,
+        });
+    }
+
     /// Behaviour of today's adapter this converter does not have yet, counted so that a run says so.
     pub fn not_built(&mut self, what: &str) {
         *self.not_built.entry(what.to_owned()).or_default() += 1;

@@ -563,7 +563,8 @@ impl Rule for Stated {
     }
 }
 
-/// **instant.** A FHIR instant as an `xsd:dateTime`; a value that holds no time is refused.
+/// **instant.** A FHIR instant as an `xsd:dateTime`, its fraction and offset as written; a value
+/// that holds no time is refused.
 struct Instant {
     predicate: String,
     gap: String,
@@ -583,9 +584,15 @@ impl Rule for Instant {
         match value
             .as_str()
             .filter(|written| written.len() > 10)
-            .and_then(read_date)
+            .and_then(|written| Some((written, read_date(written)?)))
         {
-            Some((read, _)) => out.write(&self.predicate, read),
+            Some((written, (_, false))) => {
+                out.write(
+                    &self.predicate,
+                    term::typed(written, format!("{XSD}dateTime")),
+                );
+            }
+            Some((_, (read, true))) => out.write(&self.predicate, read),
             None => {
                 if let Some(written) = literal(value) {
                     out.refuse(&self.gap, pointer, Some(written));
