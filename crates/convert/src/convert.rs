@@ -250,7 +250,7 @@ impl Carried {
         for pointer in said.drain(..) {
             self.whole(member_names(&pointer));
         }
-        for read in adapter.reads().iter().copied() {
+        for read in adapter.reads() {
             self.whole(format!("/{read}"));
         }
         for read in &table.told_by {
