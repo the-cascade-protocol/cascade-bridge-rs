@@ -7,6 +7,7 @@ mod convert;
 mod facts;
 mod naming;
 mod numbers;
+pub mod organization;
 pub mod package;
 mod path;
 mod rule;
@@ -19,7 +20,7 @@ mod wasm;
 pub mod write;
 pub mod xml;
 
-pub use codes::{exact_matches, labels, matched_notations, notations, CodeSystems, Scheme};
+pub use codes::{CodeSystems, Scheme};
 pub use convert::{accepts, convert, convert_asking, Asked, Converted, NotCarried};
 pub use facts::{normalised_base_url, Facts, Supplied};
 pub use naming::{ni_name, record_name};

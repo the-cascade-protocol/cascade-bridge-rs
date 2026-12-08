@@ -1,6 +1,6 @@
 //! What is read of one concept scheme of a vocabulary file.
 
-use cascade_convert::{exact_matches, labels, matched_notations, notations, Scheme};
+use cascade_convert::Scheme;
 use std::collections::{HashMap, HashSet};
 
 /// `a` and `b` are of the scheme and have a notation; `c` is of another scheme; `d` is of the
@@ -27,13 +27,16 @@ fn pairs<const N: usize>(pairs: [(&str, &str); N]) -> HashMap<String, String> {
 #[test]
 fn the_notations_are_those_of_the_schemes_concepts() {
     let expected: HashSet<String> = ["A".to_owned(), "B".to_owned()].into();
-    assert_eq!(notations(VOCABULARY, SCHEME).unwrap(), expected);
+    assert_eq!(
+        Scheme::read(VOCABULARY, SCHEME).unwrap().notations(),
+        expected
+    );
 }
 
 #[test]
 fn an_exact_match_is_given_by_the_notation_of_the_concept_that_has_it() {
     assert_eq!(
-        exact_matches(VOCABULARY, SCHEME).unwrap(),
+        Scheme::read(VOCABULARY, SCHEME).unwrap().exact_matches(),
         pairs([("A", "urn:example#one")])
     );
 }
@@ -41,7 +44,9 @@ fn an_exact_match_is_given_by_the_notation_of_the_concept_that_has_it() {
 #[test]
 fn an_exact_or_broad_match_to_a_node_with_a_notation_is_given_notation_to_notation() {
     assert_eq!(
-        matched_notations(VOCABULARY, SCHEME).unwrap(),
+        Scheme::read(VOCABULARY, SCHEME)
+            .unwrap()
+            .matched_notations(),
         pairs([("A", "1"), ("B", "1")])
     );
 }
@@ -53,17 +58,10 @@ fn a_concept_with_a_notation_has_its_preferred_and_alternative_labels_under_it()
         ("B".to_owned(), Vec::new()),
     ]
     .into();
-    assert_eq!(labels(VOCABULARY, SCHEME).unwrap(), expected);
-}
-
-#[test]
-fn a_scheme_read_once_answers_as_the_file_read_each_time_does() {
-    let scheme = Scheme::read(VOCABULARY, SCHEME).unwrap();
-    assert_eq!(scheme.notations(), notations(VOCABULARY, SCHEME).unwrap());
-    assert_eq!(scheme.labels(), labels(VOCABULARY, SCHEME).unwrap());
+    assert_eq!(Scheme::read(VOCABULARY, SCHEME).unwrap().labels(), expected);
 }
 
 #[test]
 fn a_file_that_is_not_turtle_is_refused() {
-    assert!(notations("ex:a ex:b", SCHEME).is_err());
+    assert!(Scheme::read("ex:a ex:b", SCHEME).is_err());
 }

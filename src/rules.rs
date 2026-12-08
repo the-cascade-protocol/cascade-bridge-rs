@@ -29,6 +29,12 @@ pub fn shared(name: &str) -> Option<Make> {
 
 pub const SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
 
+/// A code or a label as the key it is compared by: without the white space around it, in
+/// lower case.
+pub fn label(written: &str) -> String {
+    written.trim_matches(SPACE).to_lowercase()
+}
+
 /// A member that is there: JSON null is no value.
 pub fn member<'v>(of: &'v Value, name: &str) -> Option<&'v Value> {
     of.get(name).filter(|value| !value.is_null())

@@ -164,28 +164,6 @@ impl Scheme {
     }
 }
 
-/// The notation of each concept of a scheme in a vocabulary file.
-pub fn notations(turtle: &str, scheme: &str) -> Result<HashSet<String>, String> {
-    Ok(Scheme::read(turtle, scheme)?.notations())
-}
-
-/// What each concept of a scheme in a vocabulary file matches exactly, by its notation.
-pub fn exact_matches(turtle: &str, scheme: &str) -> Result<HashMap<String, String>, String> {
-    Ok(Scheme::read(turtle, scheme)?.exact_matches())
-}
-
-/// Each concept of a scheme whose exact or broad match is a node with a notation of its own: its
-/// notation, and the notation it is matched to.
-pub fn matched_notations(turtle: &str, scheme: &str) -> Result<HashMap<String, String>, String> {
-    Ok(Scheme::read(turtle, scheme)?.matched_notations())
-}
-
-/// Each concept of a scheme that has a notation: its notation, and its preferred and alternative
-/// labels.
-pub fn labels(turtle: &str, scheme: &str) -> Result<HashMap<String, Vec<String>>, String> {
-    Ok(Scheme::read(turtle, scheme)?.labels())
-}
-
 /// The code systems a coding's system is read as, and the stem of the IRIs its codes are written as.
 #[derive(Default)]
 pub struct CodeSystems {
