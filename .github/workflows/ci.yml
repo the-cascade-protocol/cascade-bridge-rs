@@ -18,13 +18,10 @@ permissions:
   contents: read
 
 jobs:
-  # The name is a required status check on main: a renamed job leaves every
-  # merge waiting on a check that never reports.
-  #
   # Each adapter's own tests, with the adapter built on this checkout of the converter
   # in place of the one its Cargo.lock names.
-  compatibility:
-    name: compatibility
+  adapters:
+    name: adapter (${{ matrix.adapter }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -64,3 +61,16 @@ jobs:
         env:
           CONVERTER: ${{ github.workspace }}/cascade-bridge-rs
         run: sh adapter.sh check
+
+  # The name is a required status check on main: a renamed job leaves every
+  # merge waiting on a check that never reports. It passes when every adapter's job did.
+  compatibility:
+    name: compatibility
+    needs: adapters
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: every adapter's check passed
+        env:
+          RESULT: ${{ needs.adapters.result }}
+        run: test "$RESULT" = success
