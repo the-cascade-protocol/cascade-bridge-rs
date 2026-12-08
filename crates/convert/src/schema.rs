@@ -101,7 +101,7 @@ mod json {
             let named = match definition {
                 Some(definition) => format!(
                     "{LOCATION}#/definitions/{}",
-                    definition.replace('~', "~0").replace('/', "~1")
+                    crate::path::pointer_step(definition)
                 ),
                 None => LOCATION.to_owned(),
             };

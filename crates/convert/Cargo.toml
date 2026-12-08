@@ -9,13 +9,12 @@ repository.workspace = true
 [features]
 # The check of a source document against its format's schema, for an adapter that has one.
 json-schema = ["dep:jsonschema"]
-xsd = ["dep:xsd-schema", "dep:quick-xml"]
+xsd = ["dep:xsd-schema"]
 
 [dependencies]
 base64 = "=0.22.1"
 jsonschema = { version = "=0.65.0", default-features = false, optional = true }
 oxrdf = "=0.3.4"
-quick-xml = { version = "=0.37.5", optional = true }
 oxsdatatypes = "=0.2.3"
 oxttl = "=0.2.4"
 regex = "=1.13.2"

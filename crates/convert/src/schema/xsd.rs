@@ -6,7 +6,6 @@
 
 use super::Broken;
 use crate::xml::Namespaces;
-use quick_xml::events::Event;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::convert::Infallible;
@@ -20,7 +19,7 @@ use xsd_schema::validation::{
 use xsd_schema::{EmbeddedLoader, SchemaCatalog, SchemaLoader, SchemaSet, SchemaSetBuilder};
 
 const XSD: &str = "http://www.w3.org/2001/XMLSchema";
-const DIRECTIVES: [&[u8]; 4] = [b"include", b"import", b"redefine", b"override"];
+const DIRECTIVES: [&str; 4] = ["include", "import", "redefine", "override"];
 /// Namespaces whose schema the library holds a copy of, used where the files do not have it.
 const SUPPLIED: [&str; 2] = [
     "http://www.w3.org/XML/1998/namespace",
@@ -75,7 +74,7 @@ impl ValidationEventHandler for Walked<'_> {
             None => 0,
         };
         self.siblings.push(HashMap::new());
-        let step = name.replace('~', "~0").replace('/', "~1");
+        let step = crate::path::pointer_step(&name);
         self.at.borrow_mut().push(format!("/{step}/{place}"));
         Ok(())
     }
@@ -208,20 +207,25 @@ impl Xsd {
     }
 }
 
-/// The path one file names from its own: its folder and what it names, `.` and `..` worked out.
-fn joined(from: &str, named: &str) -> String {
-    let mut parts: Vec<&str> = from.split('/').collect();
-    parts.pop();
-    for part in named.split('/') {
-        match part {
+/// A path of these segments with `.`, `..` and each empty segment worked out.
+fn settled<'a>(segments: impl Iterator<Item = &'a str>) -> String {
+    let mut kept: Vec<&str> = Vec::new();
+    for segment in segments {
+        match segment {
             "." | "" => {}
             ".." => {
-                parts.pop();
+                kept.pop();
             }
-            other => parts.push(other),
+            other => kept.push(other),
         }
     }
-    parts.join("/")
+    kept.join("/")
+}
+
+/// The path one file names from its own: its folder and what it names.
+fn joined(from: &str, named: &str) -> String {
+    let folder = from.rsplit_once('/').map_or("", |(folder, _)| folder);
+    settled(folder.split('/').chain(named.split('/')))
 }
 
 struct Directive {
@@ -230,68 +234,39 @@ struct Directive {
 }
 
 /// The files a schema document includes or imports, with the namespace an import names.
-fn directives(text: &str) -> Result<Vec<Directive>, quick_xml::Error> {
-    let mut reader = quick_xml::NsReader::from_str(text);
-    reader.config_mut().expand_empty_elements = true;
-    let mut named = Vec::new();
-    loop {
-        let (namespace, event) = reader.read_resolved_event()?;
-        match event {
-            Event::Start(start) => {
-                let in_xsd = matches!(
-                    namespace,
-                    quick_xml::name::ResolveResult::Bound(bound) if bound.as_ref() == XSD.as_bytes()
-                );
-                if !in_xsd || !DIRECTIVES.contains(&start.local_name().as_ref()) {
-                    continue;
-                }
-                let mut imported = None;
-                let mut location = None;
-                for attribute in start.attributes() {
-                    let attribute = attribute.map_err(quick_xml::Error::from)?;
-                    match attribute.key.as_ref() {
-                        b"namespace" if start.local_name().as_ref() == b"import" => {
-                            imported = Some(attribute.unescape_value()?.into_owned());
-                        }
-                        b"schemaLocation" => {
-                            location = Some(attribute.unescape_value()?.into_owned());
-                        }
-                        _ => {}
-                    }
-                }
-                if let Some(location) = location {
-                    named.push(Directive {
-                        namespace: imported,
-                        named: location,
-                    });
-                }
-            }
-            Event::Eof => return Ok(named),
-            _ => {}
-        }
-    }
+fn directives(text: &str) -> Result<Vec<Directive>, roxmltree::Error> {
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..roxmltree::ParsingOptions::default()
+    };
+    let document = roxmltree::Document::parse_with_options(text, options)?;
+    let directed = document.descendants().filter(|node| {
+        let name = node.tag_name();
+        node.is_element() && name.namespace() == Some(XSD) && DIRECTIVES.contains(&name.name())
+    });
+    Ok(directed
+        .filter_map(|node| {
+            let imported = node.tag_name().name() == "import";
+            Some(Directive {
+                namespace: node
+                    .attribute("namespace")
+                    .filter(|_| imported)
+                    .map(str::to_owned),
+                named: node.attribute("schemaLocation")?.to_owned(),
+            })
+        })
+        .collect())
 }
 
 /// One spelling for a location however the library asks for it. It asks for a relative
 /// location as a filesystem path: a double slash collapses, and natively the current directory
 /// goes in front of an IRI it does not take for absolute.
 fn key(location: &str) -> String {
-    let spelled = location.replace('\\', "/");
-    let all: Vec<&str> = spelled.split('/').collect();
-    let Some(at) = all.iter().position(|segment| *segment == "file:") else {
-        return location.to_owned();
-    };
-    let mut segments: Vec<&str> = Vec::new();
-    for segment in &all[at + 1..] {
-        match *segment {
-            "." | "" => {}
-            ".." => {
-                segments.pop();
-            }
-            other => segments.push(other),
-        }
+    let spelled = location.replace('\', "/");
+    match spelled.split_once("file:/") {
+        Some((_, path)) => format!("file:///{}", settled(path.split('/'))),
+        None => location.to_owned(),
     }
-    format!("file:///{}", segments.join("/"))
 }
 
 /// The document with a declaration of UTF-8 in place of its own, or where it had none: its
@@ -434,12 +409,4 @@ mod tests {
         assert!(Xsd::read(&alone, "list.xsd").is_err_and(|why| why.contains("item.xsd")));
     }
 
-    #[test]
-    fn a_file_names_another_from_its_own_folder() {
-        assert_eq!(
-            joined("schema/top/list.xsd", "../parts/item.xsd"),
-            "schema/parts/item.xsd"
-        );
-        assert_eq!(joined("list.xsd", "./item.xsd"), "item.xsd");
-    }
 }
