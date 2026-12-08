@@ -17,6 +17,23 @@ pub struct Record<'d> {
     /// What stands at the selector.
     pub envelope: &'d Value,
     pub resource: &'d Value,
+    /// Where the record itself stands, which its arrival is selected by: the selector, or for a
+    /// resource another contains, the selector and the step.
+    pub place: String,
+    /// Where the source serves the record, where it says.
+    pub address: Option<String>,
+}
+
+/// The document being converted: its name, and what its caller said of it.
+pub struct Source<'a> {
+    pub name: &'a str,
+    pub facts: &'a crate::facts::Facts,
+}
+
+/// What an adapter release is named by.
+pub struct Release {
+    pub label: String,
+    pub version: String,
 }
 
 /// A resource the document holds at its top level, a record or not.
@@ -116,8 +133,7 @@ pub struct Ctx<'a> {
     pub record: &'a Record<'a>,
     pub index: &'a Index<'a>,
     pub codes: &'a CodeSystems,
-    /// The document's name.
-    pub document: &'a str,
+    pub source: &'a Source<'a>,
 }
 
 /// Where a rule writes what it read and reports what it refused.
@@ -173,15 +189,16 @@ pub trait Rule: Sync {
 pub trait Adapter {
     fn accepts(&self, document: &Value) -> bool;
     /// Which resources of the document are records, and what a rule may ask of the whole of it.
-    /// `named` is the document's name.
     /// A kind of resource the adapter does not read yet is counted in `not_built`.
     fn records<'d>(
         &self,
         document: &'d Value,
-        named: &str,
+        source: &Source,
         not_built: &mut BTreeMap<String, usize>,
     ) -> (Vec<Record<'d>>, Index<'d>);
     /// The adapter's tables, one of the kind `all` for every record.
     fn tables(&self) -> &[Table];
     fn codes(&self) -> &CodeSystems;
+    /// What this release of the adapter is named by, written as the plan of the conversion.
+    fn release(&self) -> Release;
 }

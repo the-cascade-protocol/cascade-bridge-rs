@@ -7,12 +7,16 @@
 
 use crate::codes::CodeSystems;
 use crate::convert::Names;
-use crate::rule::{Ctx, Held, Index, Out, Record};
+use crate::facts::{Facts, Supplied};
+use crate::rule::{Ctx, Held, Index, Out, Record, Source};
 use crate::table::{Make, RowFile};
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// The name of the document every vector's resource is in.
+const DOCUMENT: &str = "ni:///sha-256;document";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,6 +31,8 @@ struct Vector {
     /// What else the document holds, where the rule asks.
     #[serde(default)]
     held: Vec<HeldFile>,
+    /// What the caller says of the document, as Turtle, where the rule asks.
+    facts: Option<String>,
     #[serde(default)]
     writes: Vec<String>,
     #[serde(default)]
@@ -54,9 +60,7 @@ struct FindingFile {
 /// IRIs as prefixed names, and the converter's own names without their brackets.
 fn compact(text: &str, prefixes: &[(&str, &str)]) -> String {
     let named = Regex::new(r"<(record|version(#[^>]*)?)>").expect("a regular expression");
-    let mut text = named
-        .replace_all(text, "$1")
-        .replace("_:arrival0", "arrival");
+    let mut text = named.replace_all(text, "$1").into_owned();
     for (prefix, namespace) in prefixes {
         let within = Regex::new(&format!("<{}([^>]*)>", regex::escape(namespace)))
             .expect("a regular expression");
@@ -93,6 +97,19 @@ pub fn run(
             step: "/resource".to_owned(),
             envelope: &vector.envelope,
             resource: &given,
+            place: "/entry/0".to_owned(),
+            address: None,
+        };
+        let facts = Facts::read(
+            vector.facts.as_deref().map(|turtle| Supplied {
+                iri: "urn:example:facts",
+                turtle,
+            }),
+            DOCUMENT,
+        )?;
+        let source = Source {
+            name: DOCUMENT,
+            facts: &facts,
         };
         let mut index = Index::default();
         for held in &vector.held {
@@ -107,7 +124,7 @@ pub fn run(
             record: &record,
             index: &index,
             codes,
-            document: "ni:///sha-256;document",
+            source: &source,
         };
         let (mut statements, mut refused, mut not_built) =
             (Vec::new(), Vec::new(), BTreeMap::new());
@@ -125,7 +142,7 @@ pub fn run(
         let names = Names {
             record: "record",
             version: "version",
-            arrival: 0,
+            arrival: "arrival",
         };
         let written: BTreeSet<String> = statements
             .iter()

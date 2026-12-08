@@ -1,5 +1,6 @@
+use crate::facts::{stable, Facts, Supplied};
 use crate::naming::ni_name;
-use crate::rule::{Adapter, Ctx, Finding, Object, Out, Statement, Subject};
+use crate::rule::{Adapter, Ctx, Finding, Object, Out, Source, Statement, Subject};
 use crate::term;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -8,6 +9,7 @@ use std::time::Duration;
 use web_time::Instant;
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+const SOURCE_URL: &str = "https://ns.cascadeprotocol.org/cascade#sourceUrl";
 const SPECIALIZATION_OF: &str = "http://www.w3.org/ns/prov#specializationOf";
 /// What a version is written as while its content is hashed.
 const THIS_VERSION: &str = "urn:cascade:this-version";
@@ -26,7 +28,8 @@ pub struct Converted {
 pub(crate) struct Names<'a> {
     pub(crate) record: &'a str,
     pub(crate) version: &'a str,
-    pub(crate) arrival: usize,
+    /// The arrival's blank node, as it is written.
+    pub(crate) arrival: &'a str,
 }
 
 impl Statement<'_> {
@@ -36,7 +39,7 @@ impl Statement<'_> {
             Subject::Record => into.extend(["<", names.record, ">"]),
             Subject::Version => into.extend(["<", names.version, ">"]),
             Subject::Node(fragment) => into.extend(["<", names.version, "#", fragment, ">"]),
-            Subject::Arrival => into.push_str(&format!("_:arrival{}", names.arrival)),
+            Subject::Arrival => into.push_str(names.arrival),
         }
         into.extend([" <", self.predicate, "> "]);
         match &self.object {
@@ -66,7 +69,86 @@ fn name_and_parse(bytes: &[u8]) -> (String, serde_json::Result<Value>) {
     (ni_name(bytes), serde_json::from_slice(bytes))
 }
 
-pub fn convert(bytes: &[u8], adapter: &dyn Adapter) -> Result<Converted, String> {
+/// Converts one document. `facts` is what the caller says of it beside its octets.
+/// The document and the conversion, said once for every record: what the caller supplied, that
+/// the document is an entity the conversion used, and the adapter release and this software the
+/// conversion is associated with.
+fn described(
+    adapter: &dyn Adapter,
+    document: &str,
+    import: &str,
+    facts: &Facts,
+    graph: &mut String,
+) -> usize {
+    let mut said = facts.written(document, &stable(&[document, "import"]), graph);
+    let association = stable(&[document, "association"]);
+    let plan = stable(&[document, "http://www.w3.org/ns/prov#Plan"]);
+    let agent = stable(&[document, "http://www.w3.org/ns/prov#SoftwareAgent"]);
+    let release = adapter.release();
+    let mut line = |subject: &str, predicate: &str, object: String| {
+        graph.push_str(&format!("{subject} <{predicate}> {object} .\n"));
+        said += 1;
+    };
+    let text = |text: &str| term::text(text).to_string();
+    line(
+        &format!("<{document}>"),
+        RDF_TYPE,
+        "<http://www.w3.org/ns/prov#Entity>".to_owned(),
+    );
+    line(
+        import,
+        RDF_TYPE,
+        "<http://www.w3.org/ns/prov#Activity>".to_owned(),
+    );
+    line(
+        import,
+        "http://www.w3.org/ns/prov#used",
+        format!("<{document}>"),
+    );
+    line(
+        import,
+        "http://www.w3.org/ns/prov#qualifiedAssociation",
+        association.to_string(),
+    );
+    let association = association.to_string();
+    let (plan, agent) = (plan.to_string(), agent.to_string());
+    line(
+        &association,
+        "http://www.w3.org/ns/prov#hadPlan",
+        plan.clone(),
+    );
+    line(
+        &plan,
+        RDF_TYPE,
+        "<http://www.w3.org/ns/prov#Plan>".to_owned(),
+    );
+    line(&plan, RDFS_LABEL, text(&release.label));
+    line(&plan, PAV_VERSION, text(&release.version));
+    line(
+        &association,
+        "http://www.w3.org/ns/prov#agent",
+        agent.clone(),
+    );
+    line(
+        &agent,
+        RDF_TYPE,
+        "<http://www.w3.org/ns/prov#SoftwareAgent>".to_owned(),
+    );
+    line(&agent, RDFS_LABEL, text(SOFTWARE));
+    line(&agent, PAV_VERSION, text(env!("CARGO_PKG_VERSION")));
+    said
+}
+
+/// What this software is named by in what it writes.
+const SOFTWARE: &str = "Cascade Convert";
+const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
+const PAV_VERSION: &str = "http://purl.org/pav/version";
+
+pub fn convert(
+    bytes: &[u8],
+    adapter: &dyn Adapter,
+    facts: Option<Supplied<'_>>,
+) -> Result<Converted, String> {
     let mut timings = Vec::new();
     let mut clock = Instant::now();
     let mut lap = |name: &'static str, clock: &mut Instant| {
@@ -80,8 +162,14 @@ pub fn convert(bytes: &[u8], adapter: &dyn Adapter) -> Result<Converted, String>
     if !adapter.accepts(&document) {
         return Err("the adapter does not read this document".to_owned());
     }
+    let facts = Facts::read(facts, &named)?;
+    let source = Source {
+        name: &named,
+        facts: &facts,
+    };
+    let import = stable(&[&named, "import"]).to_string();
     let mut not_built = BTreeMap::new();
-    let (records, index) = adapter.records(&document, &named, &mut not_built);
+    let (records, index) = adapter.records(&document, &source, &mut not_built);
     lap("find the records", &mut clock);
 
     let tables = adapter.tables();
@@ -91,14 +179,14 @@ pub fn convert(bytes: &[u8], adapter: &dyn Adapter) -> Result<Converted, String>
     let mut written = 0;
     let mut findings = Vec::new();
     let mut statements: Vec<Statement> = Vec::new();
-    for (arrival, record) in records.iter().enumerate() {
+    for record in &records {
         let table = &tables[record.table];
         statements.clear();
         let ctx = Ctx {
             record,
             index: &index,
             codes: adapter.codes(),
-            document: &named,
+            source: &source,
         };
         // The rows every record has are not read for a kind that is no record.
         let shared = every.filter(|_| table.class.is_some());
@@ -132,10 +220,12 @@ pub fn convert(bytes: &[u8], adapter: &dyn Adapter) -> Result<Converted, String>
             predicate: SPECIALIZATION_OF,
             object: term::iri(record.name.as_str()).into(),
         });
-        if record.step.contains("/contained/") {
-            *not_built
-                .entry("a contained record's own selector".to_owned())
-                .or_default() += 1;
+        if let Some(address) = &record.address {
+            statements.push(Statement {
+                subject: Subject::Record,
+                predicate: SOURCE_URL,
+                object: term::iri(address.as_str()).into(),
+            });
         }
 
         // A version is named by its content: each statement one line, the version written as a
@@ -143,7 +233,7 @@ pub fn convert(bytes: &[u8], adapter: &dyn Adapter) -> Result<Converted, String>
         let unnamed = Names {
             record: &record.name,
             version: THIS_VERSION,
-            arrival,
+            arrival: "",
         };
         let mut content: Vec<(String, &Statement)> = statements
             .iter()
@@ -159,10 +249,12 @@ pub fn convert(bytes: &[u8], adapter: &dyn Adapter) -> Result<Converted, String>
         let hashed: String = content.iter().map(|(line, _)| line.as_str()).collect();
         let version = ni_name(hashed.as_bytes());
 
+        let arrival = stable(&[&named, "arrival", &version, &record.selector]).to_string();
+        let selector = stable(&[&named, "selector", &version, &record.place]).to_string();
         let names = Names {
             record: &record.name,
             version: &version,
-            arrival,
+            arrival: &arrival,
         };
         let others = statements
             .iter()
@@ -172,19 +264,20 @@ pub fn convert(bytes: &[u8], adapter: &dyn Adapter) -> Result<Converted, String>
             triples += 1;
         }
         graph.push_str(&format!(
-            "_:arrival{arrival} <https://ns.cascadeprotocol.org/bridge/v1-draft#arrivedAs> <{version}> .\n\
-             _:arrival{arrival} <http://www.w3.org/ns/oa#hasSource> <{named}> .\n\
-             _:arrival{arrival} <http://www.w3.org/ns/prov#wasDerivedFrom> <{named}> .\n\
-             _:arrival{arrival} <http://www.w3.org/ns/prov#wasGeneratedBy> _:conversion .\n\
-             _:arrival{arrival} <http://www.w3.org/ns/oa#hasSelector> _:selector{arrival} .\n\
-             _:selector{arrival} <{RDF_TYPE}> <http://www.w3.org/ns/oa#FragmentSelector> .\n\
-             _:selector{arrival} <http://purl.org/dc/terms/conformsTo> <https://www.rfc-editor.org/rfc/rfc6901> .\n\
-             _:selector{arrival} <http://www.w3.org/1999/02/22-rdf-syntax-ns#value> "
+            "{arrival} <https://ns.cascadeprotocol.org/bridge/v1-draft#arrivedAs> <{version}> .\n\
+             {arrival} <http://www.w3.org/ns/oa#hasSource> <{named}> .\n\
+             {arrival} <http://www.w3.org/ns/prov#wasDerivedFrom> <{named}> .\n\
+             {arrival} <http://www.w3.org/ns/prov#wasGeneratedBy> {import} .\n\
+             {arrival} <http://www.w3.org/ns/oa#hasSelector> {selector} .\n\
+             {selector} <{RDF_TYPE}> <http://www.w3.org/ns/oa#FragmentSelector> .\n\
+             {selector} <http://purl.org/dc/terms/conformsTo> <https://www.rfc-editor.org/rfc/rfc6901> .\n\
+             {selector} <http://www.w3.org/1999/02/22-rdf-syntax-ns#value> "
         ));
-        writeln!(graph, "{} .", term::text(record.selector.as_str()))
+        writeln!(graph, "{} .", term::text(record.place.as_str()))
             .expect("a String takes any text");
         triples += 8;
     }
+    triples += described(adapter, &named, &import, &facts, &mut graph);
     lap("run the rows and name the versions", &mut clock);
 
     Ok(Converted {
