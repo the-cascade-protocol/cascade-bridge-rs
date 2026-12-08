@@ -1,0 +1,14 @@
+# one-of: The value as written where it is one of the row's `among`, words apart by spaces; any
+# other is refused.
+
+- name: a listed word is written
+  row: { path: $.size, predicate: ex:size, rule: one-of, gap: ex:sizeNotMapped, with: { among: small large } }
+  given: { size: large }
+  writes:
+    - version ex:size "large"
+
+- name: another word is refused
+  row: { path: $.size, predicate: ex:size, rule: one-of, gap: ex:sizeNotMapped, with: { among: small large } }
+  given: { size: Large }
+  findings:
+    - { at: /size, gap: ex:sizeNotMapped, holding: '"Large"' }

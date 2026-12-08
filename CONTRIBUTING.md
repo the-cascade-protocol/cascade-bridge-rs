@@ -1,79 +1,48 @@
 # Contributing to cascade-bridge-rs
 
-The contract is the
-[Cascade Bridge Specification](https://github.com/the-cascade-protocol/cascade-bridge-spec), and this repository is one
-implementation of it, never a second statement of it. Where the specification is silent or wrong, the fix is a pull
-request there. [`CLAUDE.md`](CLAUDE.md) holds the rules a change here follows.
+[`CLAUDE.md`](CLAUDE.md) holds the rules a change here follows.
 
 Report a security problem privately, by email to contact@cascadeprotocol.org, never in a public issue.
 
 ## Set up
 
-You need git, Node.js 24 or newer, and Rust through `rustup`. [`rust-toolchain.toml`](rust-toolchain.toml) pins the Rust
-version with its `rustfmt` and `clippy` components, and `rustup` installs them the first time you run `cargo`. Add the
-WebAssembly target for the package build and the wasm lint:
-
-```sh
-rustup target add wasm32-unknown-unknown
-```
-
-Some checks read the real adapters from sibling folders:
-[cascade-bridge-adapter-ccda](https://github.com/the-cascade-protocol/cascade-bridge-adapter-ccda) and
-[cascade-bridge-adapter-fhir-r4](https://github.com/the-cascade-protocol/cascade-bridge-adapter-fhir-r4), cloned beside this
-repository. The unit tests do not need them; the adapter steps of `.github/workflows/ci.yml` do, and CI checks them out
-for those.
-
-`package/build.sh` is a POSIX shell script, so on Windows run it from Git Bash or WSL. Its first run installs
-`wasm-bindgen-cli` with `cargo install`, which needs the network and is slow.
+You need git and Rust through `rustup`. [`rust-toolchain.toml`](rust-toolchain.toml) pins the Rust version with its
+`rustfmt` and `clippy` components, and `rustup` installs them the first time you run `cargo`.
 
 ## Run the checks
 
-`cargo fmt --all` fixes formatting. `sh package/build.sh` builds the WebAssembly package into `package/dist`, which the
-`node_host` test and the Node tests load; `cargo test` never builds or installs anything, so build first.
-`sh package/build.sh --fast` skips the slow optimisation, and is what the `compatibility` check uses.
+```sh
+cargo fmt --all --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
 
 ## What a pull request must pass
 
 The job names are required status checks, so do not rename a job in a pull request.
 
-A pull request from this repository also gets a `build-<commit>` pre-release from the `publish` workflow, which is what
-other repositories read when they depend on your change. A pull request from a fork gets none. The release holds the
-package twice, under its versioned name and as `cascade-bridge.tgz`, so a client downloads
-`https://github.com/the-cascade-protocol/cascade-bridge-rs/releases/download/build-<commit>/cascade-bridge.tgz` without the API.
-Beside them is `cascade_bridge_bg.names.wasm`: the same module with its function names kept, for a CPU profile to name
-the Rust functions it shows (`node --cpu-prof` shows `wasm-function[N]` for the package's own). The package never holds
-it. To read a profile of a build, put it over `cascade_bridge_bg.wasm` in a scratch copy of the unpacked package, never in a runtime's build cache (the runtime's `build:package` copies that folder wholesale, so the package it made would ship the named module); `sh package/build.sh`
-makes it as `package/dist/cascade_bridge_bg.names.wasm`.
-
-Dependencies are pinned exactly and `Cargo.lock` is committed; [`CLAUDE.md`](CLAUDE.md) has the rule.
+- `tests, format and lints`: the three commands above.
+- `compatibility`: each adapter's own check, `sh adapter.sh check` in its repository, with the adapter built on your
+  checkout of this crate and checked by your checkout's `adapter/` scripts.
+- `ready-to-merge`: holds a pull request until each one it depends on can merge.
 
 ## Commits and pull requests
 
-Use conventional commits, in the impersonal voice: `feat(bridge): ...`, `fix: ...`. The commit message says why a change
-was made and what alternative it did not take; no file does. Do not put a closing keyword (`closes`, `fixes`,
-`resolves`) before an issue the pull request does not finish.
-
-[`CLAUDE.md`](CLAUDE.md) says what a comment may not do, and how to name a test.
+Use conventional commits, in the impersonal voice: `feat(convert): ...`, `fix: ...`. Do not put a closing keyword
+(`closes`, `fixes`, `resolves`) before an issue the pull request does not finish.
 
 ## A change that spans two repositories
 
-Nothing here pins another repository. A change that must land here and in another, the specification or an adapter, is
-a pair of pull requests, each naming the other in its description on a line of its own, with the full URL:
+A change that must land here and in an adapter is a pair of pull requests. This one merges first, since an adapter is
+built on it. It names the adapter's pull request in its description on a line of its own, with the full URL:
 
 ```
-Depends-On: https://github.com/the-cascade-protocol/cascade-bridge-spec/pull/123
+Tested-With: https://github.com/the-cascade-protocol/cascade-bridge-adapter-fhir-r4/pull/123
 ```
 
-The `compatibility` check then runs both together, and `ready-to-merge` holds each until the other can merge. A person
-merges them one after another, and a default branch is red between the first merge and the last. A change to a named
-pull request retests nothing: re-run the dependent pull request's workflow with `gh run rerun`, and re-run
-`compatibility` and `ready-to-merge` just before you merge.
-
-A named pull request must be from a branch of its repository itself: one from a fork fails the check. A contributor
-without write access to the other repository asks a maintainer to open the counterpart.
-
-The full rules are in the specification's
-[`compatibility.md`](https://github.com/the-cascade-protocol/cascade-bridge-spec/blob/main/compatibility.md).
+The `compatibility` check then builds that pull request of the adapter, not its default branch, on your checkout. An
+adapter names the commit of this repository it builds on in its `Cargo.toml`; a commit of a pull request here can be
+named before it merges.
 
 ## Licence
 

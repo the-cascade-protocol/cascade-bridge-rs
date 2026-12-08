@@ -1,0 +1,17 @@
+name: adapter build
+description: Builds and packs the adapter that is checked out in the working directory, as the artifact `adapter`.
+runs:
+  using: composite
+  steps:
+    - uses: Swatinem/rust-cache@v2
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - run: sh adapter.sh build
+      shell: sh
+    - run: sh adapter.sh pack "$RUNNER_TEMP/adapter.tgz"
+      shell: sh
+    - uses: actions/upload-artifact@v6
+      with:
+        name: adapter
+        path: ${{ runner.temp }}/adapter.tgz
+        if-no-files-found: error

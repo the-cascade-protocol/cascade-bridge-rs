@@ -1,0 +1,11 @@
+# said: The value as written, where it is more than white space.
+
+- name: words are written as they stand
+  row: { path: $.note, predicate: ex:note, rule: said }
+  given: { note: " taken with food " }
+  writes:
+    - version ex:note " taken with food "
+
+- name: white space alone writes nothing
+  row: { path: $.note, predicate: ex:note, rule: said }
+  given: { note: "   " }

@@ -1,0 +1,49 @@
+# not-carried: Nothing is written; the value, or the first member it has of those the row names
+# as `holding`, is reported under the row's gap. With `beside`, only where the resource also has that member.
+
+- name: the value is reported where it stands, holding it
+  row: { path: $.recordedDate, rule: not-carried, gap: ex:notCarried }
+  given: { recordedDate: "2019-03-05" }
+  findings:
+    - { at: /recordedDate, gap: ex:notCarried, holding: '"2019-03-05"' }
+
+- name: each item is reported, holding the member the row names
+  row: { path: "$.identifier[*]", rule: not-carried, with: { holding: value }, gap: ex:notCarried }
+  given: { identifier: [{ system: urn:example:ids, value: A1 }, { value: B2 }] }
+  findings:
+    - { at: /identifier/0, gap: ex:notCarried, holding: '"A1"' }
+    - { at: /identifier/1, gap: ex:notCarried, holding: '"B2"' }
+
+- name: an item without that member is reported holding nothing
+  row: { path: "$.identifier[*]", rule: not-carried, with: { holding: value }, gap: ex:notCarried }
+  given: { identifier: [{ system: urn:example:ids }] }
+  findings:
+    - { at: /identifier/0, gap: ex:notCarried }
+
+- name: with beside, the value is reported where the resource has the other member
+  row: { path: $.effectivePeriod.start, rule: not-carried, with: { beside: effectiveDateTime }, gap: ex:notCarried }
+  given: { effectiveDateTime: "2019", effectivePeriod: { start: "2018" } }
+  findings:
+    - { at: /effectivePeriod/start, gap: ex:notCarried, holding: '"2018"' }
+
+- name: with beside, nothing is reported where the resource lacks the other member
+  row: { path: $.effectivePeriod.start, rule: not-carried, with: { beside: effectiveDateTime }, gap: ex:notCarried }
+  given: { effectivePeriod: { start: "2018" } }
+
+- name: of several members the row names, the first the value has is held
+  row: { path: $.custodian, rule: not-carried, with: { holding: reference display }, gap: ex:notCarried }
+  given: { custodian: { display: Meridian } }
+  findings:
+    - { at: /custodian, gap: ex:notCarried, holding: '"Meridian"' }
+
+- name: holding may be a path into the value, and the first that reaches one is held
+  row: { path: $.category, rule: not-carried, with: { holding: coding/0/code text }, gap: ex:left }
+  given: { category: { coding: [{ code: A1 }, { code: B2 }], text: words } }
+  findings:
+    - { at: /category, gap: ex:left, holding: '"A1"' }
+
+- name: a path that reaches nothing passes to the next
+  row: { path: $.category, rule: not-carried, with: { holding: coding/0/code text }, gap: ex:left }
+  given: { category: { coding: [], text: words } }
+  findings:
+    - { at: /category, gap: ex:left, holding: '"words"' }

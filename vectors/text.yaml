@@ -1,0 +1,38 @@
+# text: The value as written.
+
+- name: a string is written as it stands
+  row: { path: $.status, predicate: ex:status, rule: text }
+  given: { status: "active " }
+  writes:
+    - version ex:status "active "
+
+- name: a number is written as its text, as the source wrote it
+  row: { path: $.count, predicate: ex:count, rule: text }
+  given: '{ "count": 3.50 }'
+  writes:
+    - version ex:count "3.50"
+
+- name: a boolean is written as its text
+  row: { path: $.active, predicate: ex:active, rule: text }
+  given: { active: true }
+  writes:
+    - version ex:active "true"
+
+- name: an object is no value, and nothing is written
+  row: { path: $.status, predicate: ex:status, rule: text }
+  given: { status: { code: active } }
+
+- name: a row that writes on the record writes there
+  row: { path: $.id, predicate: ex:id, rule: text, on: record }
+  given: { id: c1 }
+  writes:
+    - record ex:id "c1"
+
+- name: a step with a condition reads the children that have the value at the condition's path
+  row: { path: "part[kind/@code=b]/@name", predicate: ex:name, rule: text }
+  given:
+    part:
+      - { kind: [{ "@code": a }], "@name": one }
+      - { kind: [{ "@code": c }, { "@code": b }], "@name": two }
+  writes:
+    - version ex:name "two"
