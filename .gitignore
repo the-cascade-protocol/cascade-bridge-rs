@@ -3,3 +3,4 @@ target/
 package/dist/
 package/dist.partial/
 node_modules/
+crates/convert-wasm/dist/
