@@ -81,11 +81,6 @@ impl<'d> Index<'d> {
             .map(|place| &self.held[*place])
     }
 
-    /// Everything the document holds at its top level, in order.
-    pub fn all(&self) -> &[Held<'d>] {
-        &self.held
-    }
-
     /// Keeps what the adapter worked out of the whole document, for its rules to ask: one
     /// value of each type.
     pub fn keep<T: Any + Send + Sync>(&mut self, whole: T) {

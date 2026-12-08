@@ -1,4 +1,4 @@
-use cascade_convert::xml::{lines, parse, runs, slashed, xpath, xpath_within, Namespaces};
+use cascade_convert::xml::{lines, parse, runs, xpath, Namespaces};
 use serde_json::json;
 
 const NAMESPACES: &Namespaces = &[("urn:hl7-org:v3", ""), ("urn:hl7-org:sdtc", "sdtc")];
@@ -37,24 +37,6 @@ fn a_place_is_xpath_by_local_name_namespace_and_position_from_one() {
             "/*[local-name()='id' and namespace-uri()='urn:hl7-org:v3'][2]/@root"
         )
     );
-}
-
-#[test]
-fn a_place_within_an_element_has_no_slash_first_and_every_step_its_position() {
-    assert_eq!(xpath_within("", NAMESPACES), "");
-    assert_eq!(
-        xpath_within("/sdtc:deceasedInd/0/#text", NAMESPACES),
-        "*[local-name()='deceasedInd' and namespace-uri()='urn:hl7-org:sdtc'][1]/text()"
-    );
-}
-
-#[test]
-fn a_path_written_with_slashes_reaches_every_element_of_each_name() {
-    assert_eq!(
-        slashed("patient/sdtc:deceasedInd/@value"),
-        "$['patient'][*]['sdtc:deceasedInd'][*]['@value']"
-    );
-    assert_eq!(slashed("name/text()"), "$['name'][*]['#text']");
 }
 
 const PROSE: &str = r#"<section xmlns="urn:hl7-org:v3"><title>Problems</title><text>Seen

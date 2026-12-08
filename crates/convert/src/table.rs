@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 /// Where a row writes: on the record's version unless it says otherwise.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-pub enum On {
+pub(crate) enum On {
     #[default]
     Version,
     Record,
@@ -93,18 +93,18 @@ pub struct Table {
     /// What the adapter reads of a resource to tell that it is of this kind: paths of member
     /// names. The kind carries them.
     pub told_by: Vec<String>,
-    pub rows: Vec<Row>,
+    pub(crate) rows: Vec<Row>,
 }
 
-pub struct Row {
+pub(crate) struct Row {
     /// Where the row reads: the first of these that reaches a value.
-    pub paths: Vec<Path>,
-    pub on: On,
+    paths: Vec<Path>,
+    pub(crate) on: On,
     /// Whether the row only reports what it reads: it names a gap and no predicate. Such a row
-    /// carries nothing.
-    pub reports_only: bool,
+    /// carries nothing, whatever its rule says it reads.
+    pub(crate) reports_only: bool,
     /// The row's rule, holding what the row gave it.
-    pub rule: Box<dyn Rule>,
+    pub(crate) rule: Box<dyn Rule>,
 }
 
 /// Makes a rule from what a row gives it, or says what the row lacks.
@@ -263,7 +263,7 @@ impl Table {
 
 impl Row {
     /// Calls `found` with each value the row reads in `resource`, and its JSON Pointer from there.
-    pub fn read<'v>(&self, resource: &'v Value, found: &mut dyn FnMut(&'v Value, &str)) {
+    pub(crate) fn read<'v>(&self, resource: &'v Value, found: &mut dyn FnMut(&'v Value, &str)) {
         for path in &self.paths {
             let mut reached = false;
             path.walk(resource, &mut |value, pointer| {

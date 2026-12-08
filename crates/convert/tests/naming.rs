@@ -1,13 +1,5 @@
-//! How a document and a record are named.
-//!
-//! A document, and a version's content, is named by RFC 6920: `ni:///sha-256;` and the SHA-256
-//! of its octets in base64url without padding.
-//!
-//! A record is named under one of the vocabulary's naming rules: the rule's IRI and its inputs,
-//! each with `%` written `%25` and then `|` written `%7C`, joined by `|` after the namespace
-//! 90c60849-c5ef-4ca6-bfb8-8662bd07d2b5, hashed with SHA-256, and the first 16 octets written
-//! as a version 8 UUID. The names below are the vocabulary's own naming vectors
-//! (cascade-vocabulary, tests/vectors/naming/manifest.ttl).
+//! `ni_name` and `record_name`, on the vocabulary's own naming vectors (cascade-vocabulary,
+//! tests/vectors/naming/manifest.ttl).
 
 use cascade_convert::{ni_name, record_name};
 

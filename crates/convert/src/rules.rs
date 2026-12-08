@@ -51,6 +51,9 @@ pub fn shared(name: &str) -> Option<Make> {
     })
 }
 
+/// The white space of JSON and of XML.
+pub(crate) const SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
+
 /// A member that is there: JSON null is no value.
 pub fn member<'v>(of: &'v Value, name: &str) -> Option<&'v Value> {
     of.get(name).filter(|value| !value.is_null())
@@ -79,7 +82,7 @@ fn read_coding(coding: &Value, ctx: &Ctx) -> (Option<String>, Option<String>) {
         .and_then(as_text)
         .and_then(|written| ctx.codes.read(&written));
     let code = member(coding, "code").and_then(as_text).and_then(|code| {
-        let code = code.trim_matches([' ', '\t', '\n', '\r']);
+        let code = code.trim_matches(SPACE);
         (!code.is_empty()).then(|| code.to_owned())
     });
     (system, code)
@@ -129,10 +132,8 @@ impl Said {
 
 impl Rule for Said {
     fn apply<'t>(&'t self, value: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
-        if as_text(value).is_some_and(|text| !text.trim().is_empty()) {
-            if let Some(written) = literal(value) {
-                out.write(&self.predicate, written);
-            }
+        if let Some(written) = as_text(value).filter(|text| !text.trim().is_empty()) {
+            out.write(&self.predicate, term::text(written));
         }
     }
 }
@@ -996,8 +997,6 @@ pub fn read_decimal(written: &str) -> Option<String> {
         magnitude
     })
 }
-
-const SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
 
 /// An NDC as Cascade's 11 digits: the 10-digit label code with its hyphens, in one of the
 /// three segmentings the missing digit tells apart, or 11 digits. Ten digits with no hyphens,

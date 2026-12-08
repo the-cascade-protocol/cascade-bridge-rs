@@ -1,12 +1,6 @@
-//! A FHIR decimal as a canonical `xsd:decimal`: no exponent, no leading or trailing zero, no sign
-//! on zero. A value that is no decimal, or one whose exponent would add more than 20 zeros
-//! either side of the point, gives none.
+//! `read_decimal`, case by case.
 
-use cascade_convert::rules::read_decimal;
-
-fn read(written: &str) -> Option<String> {
-    read_decimal(written)
-}
+use cascade_convert::rules::read_decimal as read;
 
 #[test]
 fn a_trailing_zero_is_dropped() {

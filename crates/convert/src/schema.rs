@@ -82,7 +82,7 @@ mod json {
         }
 
         /// Whether the schema defines something under this name.
-        pub fn defines(&self, definition: &str) -> bool {
+        fn defines(&self, definition: &str) -> bool {
             self.schema
                 .get("definitions")
                 .and_then(|definitions| definitions.get(definition))
@@ -117,11 +117,7 @@ mod json {
         }
 
         /// What a value breaks of the definition named, or of the whole schema where none is.
-        pub fn broken(
-            &self,
-            definition: Option<&str>,
-            value: &Value,
-        ) -> Result<Vec<Broken>, String> {
+        fn broken(&self, definition: Option<&str>, value: &Value) -> Result<Vec<Broken>, String> {
             let validator = self.validator(definition)?;
             Ok(validator
                 .iter_errors(value)
@@ -131,9 +127,7 @@ mod json {
                 })
                 .collect())
         }
-    }
 
-    impl JsonSchema {
         /// The rules each record's resource breaks, as findings at the record: a resource is
         /// held to the definition named by its member `named_by` where the schema has one of
         /// that name, else to the whole schema.

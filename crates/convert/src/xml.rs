@@ -16,6 +16,7 @@
 //! empty and where it has none, `prefix:name` in another the adapter lists, and `{uri}name` in
 //! one it does not.
 
+use crate::rules::SPACE;
 use serde_json::{Map, Value};
 
 /// A namespace of the source and the prefix its names are written with: `""` for none.
@@ -94,8 +95,6 @@ pub fn parse(bytes: &[u8], namespaces: &Namespaces, prose: &[&str]) -> Result<Va
     );
     Ok(Value::Object(top))
 }
-
-const SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
 
 /// All the text inside an element of prose, in document order, as lines: a new line at each
 /// start and end tag of an element `breaks` names, each line's runs of white space one space
@@ -199,7 +198,7 @@ pub fn xpath(pointer: &str, namespaces: &Namespaces) -> String {
 
 /// A JSON Pointer from one element of the tree to a place inside it, as XPath from that element:
 /// `xpath`'s steps, every one with its place, and no slash before the first.
-pub fn xpath_within(pointer: &str, namespaces: &Namespaces) -> String {
+pub(crate) fn xpath_within(pointer: &str, namespaces: &Namespaces) -> String {
     let path = steps(pointer, namespaces, false);
     path.strip_prefix('/').unwrap_or(&path).to_owned()
 }
@@ -234,7 +233,7 @@ fn steps(pointer: &str, namespaces: &Namespaces, from_top: bool) -> String {
 /// A path written with slashes as the JSONPath it stands for: `patient/birthTime/@value` is
 /// every `birthTime` of every `patient`, and its `value` attribute; `text()` is an element's
 /// text.
-pub fn slashed(path: &str) -> String {
+pub(crate) fn slashed(path: &str) -> String {
     let mut json = String::from("$");
     for step in path.split('/').filter(|step| !step.is_empty()) {
         if step == "text()" {
@@ -246,4 +245,29 @@ pub fn slashed(path: &str) -> String {
         }
     }
     json
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NAMESPACES: &Namespaces = &[("urn:hl7-org:v3", ""), ("urn:hl7-org:sdtc", "sdtc")];
+
+    #[test]
+    fn a_place_within_an_element_has_no_slash_first_and_every_step_its_position() {
+        assert_eq!(xpath_within("", NAMESPACES), "");
+        assert_eq!(
+            xpath_within("/sdtc:deceasedInd/0/#text", NAMESPACES),
+            "*[local-name()='deceasedInd' and namespace-uri()='urn:hl7-org:sdtc'][1]/text()"
+        );
+    }
+
+    #[test]
+    fn a_path_written_with_slashes_reaches_every_element_of_each_name() {
+        assert_eq!(
+            slashed("patient/sdtc:deceasedInd/@value"),
+            "$['patient'][*]['sdtc:deceasedInd'][*]['@value']"
+        );
+        assert_eq!(slashed("name/text()"), "$['name'][*]['#text']");
+    }
 }
