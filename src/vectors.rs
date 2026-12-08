@@ -114,14 +114,12 @@ pub fn run(
         };
         let mut index = Index::default();
         for held in &vector.held {
-            index.hold(
-                Held {
-                    selector: held.at.clone(),
-                    kind: &held.kind,
-                    value: held.value.as_ref(),
-                },
-                held.under.iter().cloned(),
-            );
+            index.hold(Held {
+                selector: held.at.clone(),
+                kind: &held.kind,
+                value: held.value.as_ref(),
+                under: held.under.clone(),
+            });
         }
         let ctx = Ctx {
             record: &record,

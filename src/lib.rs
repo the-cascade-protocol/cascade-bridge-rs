@@ -7,7 +7,7 @@ mod convert;
 mod facts;
 mod naming;
 mod numbers;
-mod package;
+pub mod package;
 mod path;
 mod rule;
 pub mod rules;

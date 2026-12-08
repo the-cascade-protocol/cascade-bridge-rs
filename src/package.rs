@@ -28,11 +28,22 @@ pub trait Packaged: Adapter + Sized {
 
 /// Makes an adapter from its repository's folder, reading the files it names and its schema's.
 pub fn load<A: Packaged>(folder: &Path) -> Result<A, String> {
+    A::from_files(&files::<A>(folder, true)?)
+}
+
+/// The files an adapter is made from, read from its repository's folder, each file's text under
+/// its name: with its schema's files, or without them.
+pub fn files<A: Packaged>(folder: &Path, schema: bool) -> Result<BTreeMap<String, String>, String> {
     let mut files = BTreeMap::new();
-    for name in A::files().into_iter().chain(A::schema_files()) {
+    let schema_files = if schema {
+        A::schema_files()
+    } else {
+        Vec::new()
+    };
+    for name in A::files().into_iter().chain(schema_files) {
         read(folder, name.trim_end_matches('/'), &mut files)?;
     }
-    A::from_files(&files)
+    Ok(files)
 }
 
 /// Reads a file, or every file of a folder and its folders, each under its path from `folder`

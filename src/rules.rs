@@ -259,9 +259,19 @@ impl Rule for Stated {
     }
 }
 
-/// **not-carried.** Nothing is written; the value, or the first member it has of those the row
-/// names as `holding`, is reported under the row's gap. With `beside`, only where the resource
-/// also has that member.
+/// What stands in a value at a path of member names and places in lists, joined by `/`.
+fn reach<'v>(value: &'v Value, path: &str) -> Option<&'v Value> {
+    path.split('/')
+        .try_fold(value, |within, step| match within {
+            Value::Array(items) => items.get(step.parse::<usize>().ok()?),
+            _ => member(within, step),
+        })
+}
+
+/// **not-carried.** Nothing is written; the value, or the first it has of those the row names
+/// as `holding`, is reported under the row's gap. Each is a member's name, or a path of
+/// members and places in lists joined by `/`: `coding/0/code`. With `beside`, only where the
+/// resource also has that member.
 struct NotCarried {
     gap: String,
     holding: Option<String>,
@@ -294,7 +304,7 @@ impl Rule for NotCarried {
         let holding = match &self.holding {
             Some(names) => names
                 .split_whitespace()
-                .find_map(|name| member(value, name))
+                .find_map(|path| reach(value, path))
                 .and_then(literal),
             None => literal(value),
         };
@@ -374,7 +384,8 @@ pub fn ndc_digits(code: &str) -> Option<String> {
     }
 }
 
-/// Whether a media type names the type `text`, with no `charset` parameter other than UTF-8.
+/// The text that padded base64 holds as UTF-8, white space in it passed over; none where it
+/// holds nothing, or is not base64 of UTF-8.
 pub fn text_from_base64(written: &str) -> Option<String> {
     use base64::Engine;
     let base64: String = written.chars().filter(|c| !SPACE.contains(c)).collect();

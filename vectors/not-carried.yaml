@@ -35,3 +35,15 @@
   given: { custodian: { display: Meridian } }
   findings:
     - { at: /custodian, gap: ex:notCarried, holding: '"Meridian"' }
+
+- name: holding may be a path into the value, and the first that reaches one is held
+  row: { path: $.category, rule: not-carried, with: { holding: coding/0/code text }, gap: ex:left }
+  given: { category: { coding: [{ code: A1 }, { code: B2 }], text: words } }
+  findings:
+    - { at: /category, gap: ex:left, holding: '"A1"' }
+
+- name: a path that reaches nothing passes to the next
+  row: { path: $.category, rule: not-carried, with: { holding: coding/0/code text }, gap: ex:left }
+  given: { category: { coding: [], text: words } }
+  findings:
+    - { at: /category, gap: ex:left, holding: '"words"' }

@@ -13,9 +13,7 @@ fn loaded(tables: &[&str]) -> Result<Vec<Table>, String> {
 
 /// A table of the kind Thing with one row, written as the row's members.
 fn thing(row: &str) -> String {
-    format!(
-        "kind: Thing\nfrom: {{ resourceType: thing }}\nbecomes: ex:Thing\nrows:\n  - {{ {row} }}\n"
-    )
+    format!("kind: Thing\nfrom: {{ type: thing }}\nbecomes: ex:Thing\nrows:\n  - {{ {row} }}\n")
 }
 
 /// Why a table of one row does not load.

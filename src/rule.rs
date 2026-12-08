@@ -45,6 +45,8 @@ pub struct Held<'d> {
     pub kind: &'d str,
     /// The thing itself, for a rule that reads one record from another.
     pub value: Option<&'d Value>,
+    /// The keys a rule may ask for it by.
+    pub under: Vec<String>,
 }
 
 /// What a rule may ask of the whole document.
@@ -58,11 +60,11 @@ pub struct Index<'d> {
 }
 
 impl<'d> Index<'d> {
-    /// Holds something under each key the adapter's rules ask for it by.
-    pub fn hold(&mut self, held: Held<'d>, keys: impl IntoIterator<Item = String>) {
+    /// Holds something under each of its keys.
+    pub fn hold(&mut self, held: Held<'d>) {
         let place = self.held.len();
-        for key in keys {
-            self.by_key.entry(key).or_default().push(place);
+        for key in &held.under {
+            self.by_key.entry(key.clone()).or_default().push(place);
         }
         self.by_selector.insert(held.selector.clone(), place);
         self.held.push(held);

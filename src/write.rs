@@ -92,13 +92,18 @@ pub fn quantity(node: &str, quantity: Quantity, out: &mut Out) {
     }
 }
 
-/// The bounds of a range as the source wrote them: `low-high`, `>=low` or `<=high`, then a
-/// space and the unit where there is one.
-pub fn bounds_text(low: Option<&str>, high: Option<&str>, unit: Option<&str>) -> Option<String> {
+/// One end of a range: the number as the source wrote it, and whether the end is outside the
+/// range.
+pub type Bound<'a> = (&'a str, bool);
+
+/// The bounds of a range as the source wrote them: `low-high`, else the one there is after
+/// `>=` or `<=`, `>` or `<` where it is outside the range; then a space and the unit where
+/// there is one.
+pub fn bounds_text(low: Option<Bound>, high: Option<Bound>, unit: Option<&str>) -> Option<String> {
     let bounds = match (low, high) {
-        (Some(low), Some(high)) => format!("{low}-{high}"),
-        (Some(low), None) => format!(">={low}"),
-        (None, Some(high)) => format!("<={high}"),
+        (Some((low, _)), Some((high, _))) => format!("{low}-{high}"),
+        (Some((low, outside)), None) => format!("{}{low}", if outside { ">" } else { ">=" }),
+        (None, Some((high, outside))) => format!("{}{high}", if outside { "<" } else { "<=" }),
         (None, None) => return None,
     };
     Some(match unit {
