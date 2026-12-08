@@ -174,7 +174,7 @@ export interface Conversion {
                     turtle,
                 });
                 let asked = $crate::Asked {
-                    not_carried: <$adapter>::TELLS_NOT_CARRIED && not_carried.unwrap_or(false),
+                    not_carried: not_carried.unwrap_or(false),
                     source_schema: source_schema.unwrap_or(false),
                 };
                 let converted = $crate::convert_asking(document, &self.0, supplied, asked)

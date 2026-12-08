@@ -36,7 +36,7 @@ fn run<A: Packaged>(arguments: &[String]) -> Result<(), String> {
         turtle,
     });
     let asked = Asked {
-        not_carried: A::TELLS_NOT_CARRIED && option("--not-carried").is_some(),
+        not_carried: option("--not-carried").is_some(),
         source_schema: options.iter().any(|given| given == "--source-schema"),
     };
     let converted = convert_asking(&bytes, &adapter, supplied, asked)?;

@@ -11,8 +11,6 @@ pub trait Packaged: Adapter + Sized {
     const MEDIA_TYPE: &'static str;
     /// What its command-line program is called.
     const PROGRAM: &'static str;
-    /// Whether the adapter answers what a document holds that nothing carries.
-    const TELLS_NOT_CARRIED: bool = true;
 
     /// The files of the adapter's repository it is made from: each a path, or a folder, ending
     /// `/`, for every file in it and its folders.
