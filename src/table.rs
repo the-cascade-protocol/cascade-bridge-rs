@@ -73,6 +73,9 @@ struct From {
     when: Option<String>,
     /// Where in a document things of this kind stand: a path the adapter reads.
     at: Option<String>,
+    /// These things have only the table's own rows, none of those every kind has.
+    #[serde(default)]
+    alone: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -115,7 +118,8 @@ fn whole() -> Paths {
 }
 
 pub struct Table {
-    /// The kind of record its rows are for; `all` is every kind's.
+    /// The kind of record its rows are for. `all` is every kind's, or, where the table names a
+    /// source, every table's of that source: the rows several kinds share are written once.
     pub kind: String,
     /// What the source calls a thing of this kind.
     pub source_type: Option<String>,
@@ -314,7 +318,7 @@ impl Table {
                     at: from.at.clone(),
                     key: file.key.clone(),
                     class: file.becomes.as_deref().map(|name| expand(name, prefixes)),
-                    alone: file.alone,
+                    alone: file.alone || from.alone,
                     told_by: file.told_by.clone(),
                     rows: file
                         .rows

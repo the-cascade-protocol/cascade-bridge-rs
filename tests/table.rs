@@ -134,6 +134,17 @@ fn a_table_says_each_value_its_rows_read_a_rule_that_reads_nothing_none() {
     assert_eq!(tables[0].read(&resource), [&serde_json::json!("A")]);
 }
 
+#[test]
+fn a_source_of_a_file_may_have_only_the_tables_own_rows() {
+    let table = "kind: Thing\nfrom: [{ type: thing, when: big }, { type: thing, when: small, alone: true }]\nrows: []\n";
+    let alone: Vec<bool> = loaded(&[table])
+        .unwrap()
+        .iter()
+        .map(|table| table.alone)
+        .collect();
+    assert_eq!(alone, [false, true]);
+}
+
 struct Small(Vec<Table>, CodeSystems);
 
 impl Adapter for Small {

@@ -544,7 +544,9 @@ pub fn convert_asking(
 
     let namespaces = adapter.xml();
     let tables = adapter.tables();
-    let every = tables.iter().find(|table| table.kind == "all");
+    let every = tables
+        .iter()
+        .find(|table| table.kind == "all" && table.source_type.is_none());
     let import = stable(&[&named, "import"]).to_string();
     let mut findings = Vec::new();
     let mut statements: Vec<Statement> = Vec::new();
@@ -575,8 +577,16 @@ pub fn convert_asking(
         };
         // The rows every record has are not read for a kind that is no record.
         let shared = every.filter(|_| table.class.is_some() && !table.alone);
+        // The rows the tables of the record's source share are read for it, a record or not.
+        let of_source = tables.iter().filter(|shared| {
+            shared.kind == "all"
+                && shared.source_type.is_some()
+                && shared.source_type == table.source_type
+                && shared.when == table.when
+        });
         let rows = shared
             .into_iter()
+            .chain(of_source)
             .flat_map(|table| &table.rows)
             .chain(&table.rows);
         run(
