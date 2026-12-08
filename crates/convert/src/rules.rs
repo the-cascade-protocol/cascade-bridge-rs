@@ -566,17 +566,24 @@ impl Rule for Stated {
     }
 }
 
-/// **instant.** A FHIR instant as an `xsd:dateTime`, its fraction and offset as written; a value
-/// that holds no time to the second is refused.
+/// **instant.** A FHIR instant as an `xsd:dateTime`, its fraction and offset as written; with
+/// `form: canonical`, in its canonical form. A value that holds no time to the second is
+/// refused.
 struct Instant {
     predicate: String,
+    canonical: bool,
     gap: String,
 }
 
 impl Instant {
     fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        let form = row.optional("form");
+        if form.as_deref().is_some_and(|form| form != "canonical") {
+            return Err("`form` is canonical, or is left out".to_owned());
+        }
         Ok(Box::new(Instant {
             predicate: row.predicate()?,
+            canonical: form.is_some(),
             gap: row.gap()?,
         }))
     }
@@ -589,6 +596,7 @@ impl Rule for Instant {
             .filter(|written| written.len() > 10)
             .and_then(|written| Some((written, read_date(written)?)))
         {
+            Some((_, (read, false))) if self.canonical => out.write(&self.predicate, read),
             Some((written, (_, false))) => {
                 out.write(
                     &self.predicate,

@@ -36,6 +36,35 @@ pub fn notations(turtle: &str, scheme: &str) -> Result<HashSet<String>, String> 
         .collect())
 }
 
+/// What each concept of a scheme in a vocabulary file matches exactly, by its notation.
+pub fn exact_matches(turtle: &str, scheme: &str) -> Result<HashMap<String, String>, String> {
+    const EXACT_MATCH: &str = "http://www.w3.org/2004/02/skos/core#exactMatch";
+    let mut in_scheme = HashSet::new();
+    let mut notations = Vec::new();
+    let mut matches = HashMap::new();
+    for triple in TurtleParser::new().for_slice(turtle) {
+        let triple = triple.map_err(|error| error.to_string())?;
+        let subject = triple.subject.to_string();
+        match (triple.predicate.as_str(), &triple.object) {
+            (IN_SCHEME, oxrdf::Term::NamedNode(stated)) if stated.as_str() == scheme => {
+                in_scheme.insert(subject);
+            }
+            (NOTATION, oxrdf::Term::Literal(notation)) => {
+                notations.push((subject, notation.value().to_owned()));
+            }
+            (EXACT_MATCH, oxrdf::Term::NamedNode(matched)) => {
+                matches.insert(subject, matched.as_str().to_owned());
+            }
+            _ => {}
+        }
+    }
+    Ok(notations
+        .into_iter()
+        .filter(|(subject, _)| in_scheme.contains(subject))
+        .filter_map(|(subject, notation)| Some((notation, matches.get(&subject)?.clone())))
+        .collect())
+}
+
 /// The code systems a coding's system is read as, and the stem of the IRIs its codes are written as.
 #[derive(Default)]
 pub struct CodeSystems {
@@ -44,6 +73,7 @@ pub struct CodeSystems {
     stems: HashMap<String, String>,
     absent_reasons: HashSet<String>,
     lists: HashMap<String, HashSet<String>>,
+    maps: HashMap<String, HashMap<String, String>>,
 }
 
 impl CodeSystems {
@@ -126,6 +156,16 @@ impl CodeSystems {
     /// Adds a list of codes a rule asks about by name.
     pub fn list(&mut self, name: &str, codes: HashSet<String>) {
         self.lists.insert(name.to_owned(), codes);
+    }
+
+    /// Gives the adapter's rules a named map from a code to what it is read as.
+    pub fn map(&mut self, name: &str, codes: HashMap<String, String>) {
+        self.maps.insert(name.to_owned(), codes);
+    }
+
+    /// What a code is read as in a named map.
+    pub fn mapped(&self, map: &str, code: &str) -> Option<&str> {
+        Some(self.maps.get(map)?.get(code)?.as_str())
     }
 
     pub fn is_listed(&self, list: &str, code: &str) -> bool {
