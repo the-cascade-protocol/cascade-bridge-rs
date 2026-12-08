@@ -1,5 +1,5 @@
-# not-carried: Nothing is written; the value, or its member the row names as `holding`, is
-# reported under the row's gap. With `beside`, only where the resource also has that member.
+# not-carried: Nothing is written; the value, or the first member it has of those the row names
+# as `holding`, is reported under the row's gap. With `beside`, only where the resource also has that member.
 
 - name: the value is reported where it stands, holding it
   row: { path: $.recordedDate, rule: not-carried, gap: ex:notCarried }
@@ -29,3 +29,9 @@
 - name: with beside, nothing is reported where the resource lacks the other member
   row: { path: $.effectivePeriod.start, rule: not-carried, with: { beside: effectiveDateTime }, gap: ex:notCarried }
   given: { effectivePeriod: { start: "2018" } }
+
+- name: of several members the row names, the first the value has is held
+  row: { path: $.custodian, rule: not-carried, with: { holding: reference display }, gap: ex:notCarried }
+  given: { custodian: { display: Meridian } }
+  findings:
+    - { at: /custodian, gap: ex:notCarried, holding: '"Meridian"' }

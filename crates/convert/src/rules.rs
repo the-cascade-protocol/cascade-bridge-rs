@@ -262,7 +262,8 @@ impl Rule for CodingNotCarried {
     }
 }
 
-/// **label.** A CodeableConcept's text, else the display of its first coding that has one.
+/// **label.** A CodeableConcept's text, else the display of its first coding that has one; an
+/// empty one is no label.
 struct Label {
     predicate: String,
 }
@@ -277,13 +278,15 @@ impl Label {
 
 impl Rule for Label {
     fn apply<'t>(&'t self, value: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
-        let label = member(value, "text").and_then(literal).or_else(|| {
+        let label = member(value, "text").or_else(|| {
             items(member(value, "coding"))
                 .iter()
-                .find_map(|coding| member(coding, "display").and_then(literal))
+                .find_map(|coding| member(coding, "display"))
         });
-        if let Some(label) = label {
-            out.write(&self.predicate, label);
+        if let Some(label) = label.filter(|label| label.as_str() != Some("")) {
+            if let Some(label) = literal(label) {
+                out.write(&self.predicate, label);
+            }
         }
     }
 }
@@ -564,7 +567,7 @@ impl Rule for Stated {
 }
 
 /// **instant.** A FHIR instant as an `xsd:dateTime`, its fraction and offset as written; a value
-/// that holds no time is refused.
+/// that holds no time to the second is refused.
 struct Instant {
     predicate: String,
     gap: String,
@@ -592,8 +595,7 @@ impl Rule for Instant {
                     term::typed(written, format!("{XSD}dateTime")),
                 );
             }
-            Some((_, (read, true))) => out.write(&self.predicate, read),
-            None => {
+            _ => {
                 if let Some(written) = literal(value) {
                     out.refuse(&self.gap, pointer, Some(written));
                 }
@@ -837,8 +839,9 @@ impl Rule for AbsentReason {
     }
 }
 
-/// **not-carried.** Nothing is written; the value, or its member the row names as `holding`, is
-/// reported under the row's gap. With `beside`, only where the resource also has that member.
+/// **not-carried.** Nothing is written; the value, or the first member it has of those the row
+/// names as `holding`, is reported under the row's gap. With `beside`, only where the resource
+/// also has that member.
 struct NotCarried {
     gap: String,
     holding: Option<String>,
@@ -865,7 +868,10 @@ impl Rule for NotCarried {
             return;
         }
         let holding = match &self.holding {
-            Some(name) => member(value, name).and_then(literal),
+            Some(names) => names
+                .split_whitespace()
+                .find_map(|name| member(value, name))
+                .and_then(literal),
             None => literal(value),
         };
         out.refuse(&self.gap, pointer, holding);
@@ -941,4 +947,43 @@ pub fn read_decimal(written: &str) -> Option<String> {
     } else {
         magnitude
     })
+}
+
+const SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
+
+/// Whether a media type names the type `text`, with no `charset` parameter other than UTF-8.
+pub fn names_text(media_type: &str) -> bool {
+    let utf_8 = |charset: &str| {
+        let value = charset.trim_matches(SPACE);
+        let unquoted = match value.strip_prefix('"') {
+            Some(inside) => inside.strip_suffix('"'),
+            None => Some(value),
+        };
+        unquoted.is_some_and(|charset| charset.eq_ignore_ascii_case("utf-8"))
+    };
+    let mut parts = media_type.split(';');
+    let essence = parts.next().unwrap_or_default().trim_matches(SPACE);
+    essence
+        .split_once('/')
+        .is_some_and(|(kind, _)| kind.eq_ignore_ascii_case("text"))
+        && parts.all(|parameter| match parameter.split_once('=') {
+            Some((name, value)) if name.trim_matches(SPACE).eq_ignore_ascii_case("charset") => {
+                utf_8(value)
+            }
+            _ => true,
+        })
+}
+
+/// The text that padded base64 holds as UTF-8, white space in it passed over; none where it
+/// holds nothing, or is not base64 of UTF-8.
+pub fn text_from_base64(written: &str) -> Option<String> {
+    use base64::Engine;
+    let base64: String = written.chars().filter(|c| !SPACE.contains(c)).collect();
+    if base64.is_empty() {
+        return None;
+    }
+    let octets = base64::engine::general_purpose::STANDARD
+        .decode(base64)
+        .ok()?;
+    String::from_utf8(octets).ok()
 }

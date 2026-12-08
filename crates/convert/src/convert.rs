@@ -31,6 +31,16 @@ pub(crate) struct Names<'a> {
     pub(crate) version: &'a str,
     /// The arrival's blank node, as it is written.
     pub(crate) arrival: &'a str,
+    pub(crate) document: &'a str,
+    /// Where the record stands in the document.
+    pub(crate) place: &'a str,
+}
+
+impl Names<'_> {
+    /// A node with no name of its own, named alike in every run.
+    fn unnamed(&self, label: &str) -> String {
+        stable(&[self.document, "node", self.place, label]).to_string()
+    }
 }
 
 impl Statement<'_> {
@@ -41,11 +51,14 @@ impl Statement<'_> {
             Subject::Version => into.extend(["<", names.version, ">"]),
             Subject::Node(fragment) => into.extend(["<", names.version, "#", fragment, ">"]),
             Subject::Arrival => into.push_str(names.arrival),
+            Subject::Document => into.extend(["<", names.document, ">"]),
+            Subject::Unnamed(label) => into.push_str(&names.unnamed(label)),
         }
         into.extend([" <", self.predicate, "> "]);
         match &self.object {
             Object::Term(term) => write!(into, "{term}").expect("a String takes any text"),
             Object::Node(fragment) => into.extend(["<", names.version, "#", fragment, ">"]),
+            Object::Unnamed(label) => into.push_str(&names.unnamed(label)),
         }
         into.push_str(" .\n");
     }
@@ -194,7 +207,7 @@ pub fn convert(
             source: &source,
         };
         // The rows every record has are not read for a kind that is no record.
-        let shared = every.filter(|_| table.class.is_some());
+        let shared = every.filter(|_| table.class.is_some() && !table.alone);
         for row in shared
             .into_iter()
             .flat_map(|table| &table.rows)
@@ -239,6 +252,8 @@ pub fn convert(
             record: &record.name,
             version: THIS_VERSION,
             arrival: "",
+            document: &named,
+            place: &record.place,
         };
         let mut content: Vec<(String, &Statement)> = statements
             .iter()
@@ -260,6 +275,8 @@ pub fn convert(
             record: &record.name,
             version: &version,
             arrival: &arrival,
+            document: &named,
+            place: &record.place,
         };
         let others = statements
             .iter()

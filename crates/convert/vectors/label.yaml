@@ -1,4 +1,5 @@
-# label: A CodeableConcept's text, else the display of its first coding that has one.
+# label: A CodeableConcept's text, else the display of its first coding that has one; an empty
+# one is no label.
 
 - name: the text is the label, whatever its codings display
   row: { path: $.code, predicate: ex:name, rule: label }
@@ -15,3 +16,7 @@
 - name: with neither, nothing is written
   row: { path: $.code, predicate: ex:name, rule: label }
   given: { code: { coding: [{ code: "1" }] } }
+
+- name: an empty text is no label, though a coding has a display
+  row: { path: $.code, predicate: ex:name, rule: label }
+  given: { code: { text: "", coding: [{ display: Asthma (disorder) }] } }

@@ -145,6 +145,8 @@ pub fn run(
             record: "record",
             version: "version",
             arrival: "arrival",
+            document: "document",
+            place: "",
         };
         let written: BTreeSet<String> = statements
             .iter()

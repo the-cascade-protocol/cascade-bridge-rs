@@ -21,6 +21,9 @@ struct TableFile {
     #[serde(default)]
     from: BTreeMap<String, String>,
     becomes: Option<String>,
+    /// A kind of record that has only its own rows, none of those every kind has.
+    #[serde(default)]
+    alone: bool,
     /// The gap a rule's refusals are reported under where a row names none, by the rule's name.
     #[serde(default)]
     gaps: BTreeMap<String, String>,
@@ -72,6 +75,8 @@ pub struct Table {
     pub when: Option<String>,
     /// The class a record of this kind is. A kind with none is no record: its rows only report.
     pub class: Option<String>,
+    /// Whether the kind has only its own rows, none of those every kind has.
+    pub alone: bool,
     pub rows: Vec<Row>,
 }
 
@@ -223,6 +228,7 @@ impl Table {
                     resource_type: file.from.get("resourceType").cloned(),
                     when: file.from.get("when").cloned(),
                     class: file.becomes.as_deref().map(|name| expand(name, prefixes)),
+                    alone: file.alone,
                     rows: file
                         .rows
                         .iter()

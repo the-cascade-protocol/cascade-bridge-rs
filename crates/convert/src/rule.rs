@@ -2,7 +2,7 @@ use crate::codes::CodeSystems;
 use crate::table::{On, Table};
 use crate::term::Term;
 use serde_json::Value;
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, HashMap};
 
 /// One resource the adapter says is a record.
@@ -54,8 +54,8 @@ pub struct Index<'d> {
     by_url: HashMap<&'d str, Vec<usize>>,
     by_type_and_id: HashMap<(&'d str, &'d str), Vec<usize>>,
     by_selector: HashMap<String, usize>,
-    /// What the adapter worked out of the whole document for its own rules.
-    whole: Option<Box<dyn Any + Send + Sync>>,
+    /// What the adapter worked out of the whole document for its own rules, one of each type.
+    whole: HashMap<TypeId, Box<dyn Any + Send + Sync>>,
 }
 
 impl<'d> Index<'d> {
@@ -86,14 +86,15 @@ impl<'d> Index<'d> {
         &self.held
     }
 
-    /// Keeps what the adapter worked out of the whole document, for its rules to ask.
+    /// Keeps what the adapter worked out of the whole document, for its rules to ask: one
+    /// value of each type.
     pub fn keep<T: Any + Send + Sync>(&mut self, whole: T) {
-        self.whole = Some(Box::new(whole));
+        self.whole.insert(TypeId::of::<T>(), Box::new(whole));
     }
 
     /// What the adapter kept, where it is of this type.
     pub fn kept<T: Any>(&self) -> Option<&T> {
-        self.whole.as_ref()?.downcast_ref()
+        self.whole.get(&TypeId::of::<T>())?.downcast_ref()
     }
 
     pub fn at_url<'a>(&'a self, url: &str) -> impl Iterator<Item = &'a Held<'d>> + 'a {
@@ -137,6 +138,10 @@ pub enum Subject {
     /// A node nested in the version, named by the version, `#` and this.
     Node(String),
     Arrival,
+    /// The document the record was read from.
+    Document,
+    /// A node with no name of its own, told from the record's others by this.
+    Unnamed(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,6 +149,8 @@ pub enum Object {
     Term(Term),
     /// A node nested in the version.
     Node(String),
+    /// A node with no name of its own, told from the record's others by this.
+    Unnamed(String),
 }
 
 impl From<Term> for Object {
