@@ -1,0 +1,13 @@
+# read-as: What the row's `values` read the value as: each a word written and the word it is read
+# as, with `=` between, words apart by spaces. Any other value writes nothing.
+
+- name: a listed word is written as the word it is read as
+  row: { path: $.mood, predicate: ex:said, rule: read-as, with: { values: INT=prescribed EVN=reportedUse } }
+  given: { mood: EVN }
+  writes:
+    - version ex:said "reportedUse"
+
+- name: another word writes nothing
+  row: { path: $.mood, predicate: ex:said, rule: read-as, with: { values: INT=prescribed EVN=reportedUse } }
+  given: { mood: RQO }
+  writes: []

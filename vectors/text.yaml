@@ -27,3 +27,12 @@
   given: { id: c1 }
   writes:
     - record ex:id "c1"
+
+- name: a step with a condition reads the children that have the value at the condition's path
+  row: { path: "part[kind/@code=b]/@name", predicate: ex:name, rule: text }
+  given:
+    part:
+      - { kind: [{ "@code": a }], "@name": one }
+      - { kind: [{ "@code": c }, { "@code": b }], "@name": two }
+  writes:
+    - version ex:name "two"

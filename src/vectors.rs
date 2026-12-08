@@ -136,9 +136,7 @@ pub fn run(
             carried: &mut Vec::new(),
             gaps: &row.gaps,
         };
-        row.read(&given, &mut |value, pointer| {
-            row.rule.apply(value, pointer, &ctx, &mut out)
-        });
+        row.run(&given, &ctx, &mut out, &mut |_| {});
 
         let names = Names {
             record: "record",

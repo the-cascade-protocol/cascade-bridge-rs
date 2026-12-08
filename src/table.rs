@@ -1,5 +1,5 @@
 use crate::path::Path;
-use crate::rule::{Reads, Rule};
+use crate::rule::{Ctx, Out, Reads, Rule};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -98,6 +98,10 @@ pub(crate) struct RowFile {
     gaps: BTreeMap<String, String>,
     #[serde(default)]
     on: On,
+    /// The rule reads everything the path reaches together, as one list, once: for a rule that
+    /// takes the first of what several places hold.
+    #[serde(default)]
+    together: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -151,6 +155,8 @@ pub(crate) struct Row {
     /// Where the row reads: the first of these that reaches a value.
     paths: Vec<Path>,
     pub(crate) on: On,
+    /// Whether the rule reads everything the paths reach together, as one list, once.
+    pub(crate) together: bool,
     /// The gap of each name the row's rule may report under: the tables' and the row's own.
     pub(crate) gaps: BTreeMap<String, String>,
     /// The row's rule, holding what the row gave it.
@@ -312,6 +318,7 @@ impl RowFile {
         Ok(Row {
             paths,
             on: self.on,
+            together: self.together,
             gaps: named,
             rule: made,
         })
@@ -406,6 +413,29 @@ fn along<'v>(from: &'v Value, names: &str, found: &mut Vec<&'v Value>) {
 }
 
 impl Row {
+    /// Gives the row's rule each value the row reads in `resource`, or, where the row reads
+    /// together, all of them once as one list at the resource. `read` is told the place of each.
+    pub(crate) fn run<'t>(
+        &'t self,
+        resource: &Value,
+        ctx: &Ctx,
+        out: &mut Out<'_, 't>,
+        read: &mut dyn FnMut(&str),
+    ) {
+        let mut together = Vec::new();
+        self.read(resource, &mut |value, pointer| {
+            read(pointer);
+            match value {
+                _ if !self.together => self.rule.apply(value, pointer, ctx, out),
+                Value::Array(items) => together.extend(items.iter().cloned()),
+                one => together.push(one.clone()),
+            }
+        });
+        if !together.is_empty() {
+            self.rule.apply(&Value::Array(together), "", ctx, out);
+        }
+    }
+
     /// Calls `found` with each value the row reads in `resource`, and its JSON Pointer from there.
     pub(crate) fn read<'v>(&self, resource: &'v Value, found: &mut dyn FnMut(&'v Value, &str)) {
         for path in &self.paths {

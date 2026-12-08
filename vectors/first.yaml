@@ -7,3 +7,11 @@
     - version ex:category "food"
   findings:
     - { at: /category/1, gap: ex:categoryRepeated, holding: '"medication"' }
+
+- name: a row that reads together gives the rule everything its path reaches, as one list
+  row: { path: "$.names[*].given", predicate: ex:given, rule: first, gap: ex:onlyFirstCarried, together: true }
+  given: { names: [{ given: Ada }, { given: Augusta }] }
+  writes:
+    - version ex:given "Ada"
+  findings:
+    - { at: /1, gap: ex:onlyFirstCarried, holding: '"Augusta"' }

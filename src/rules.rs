@@ -20,6 +20,7 @@ pub fn shared(name: &str) -> Option<Make> {
         "first" => First::make,
         "whole-number" => WholeNumber::make,
         "one-of" => OneOf::make,
+        "read-as" => ReadAs::make,
         "boolean" => Boolean::make,
         "stated" => Stated::make,
         "not-carried" => NotCarried::make,
@@ -215,6 +216,46 @@ impl Rule for OneOf {
             out.write(&self.predicate, written);
         } else {
             out.refuse(&self.gap, pointer, Some(written));
+        }
+    }
+}
+
+/// **read-as.** What the row's `values` read the value as: each a word written and the word it
+/// is read as, with `=` between, words apart by spaces. Any other value writes nothing.
+struct ReadAs {
+    predicate: String,
+    values: Vec<(String, String)>,
+}
+
+impl ReadAs {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        let values = row
+            .text("values")?
+            .split_whitespace()
+            .map(|value| {
+                value
+                    .split_once('=')
+                    .map(|(written, read)| (written.to_owned(), read.to_owned()))
+                    .ok_or_else(|| format!("`values` gives each as `written=read`, not `{value}`"))
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Box::new(ReadAs {
+            predicate: row.predicate()?,
+            values,
+        }))
+    }
+}
+
+impl Rule for ReadAs {
+    fn apply<'t>(&'t self, value: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        let read = value.as_str().and_then(|written| {
+            self.values
+                .iter()
+                .find(|(listed, _)| listed == written)
+                .map(|(_, read)| read.as_str())
+        });
+        if let Some(read) = read {
+            out.write(&self.predicate, term::text(read));
         }
     }
 }

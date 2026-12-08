@@ -233,21 +233,60 @@ fn steps(pointer: &str, namespaces: &Namespaces, from_top: bool) -> String {
 /// A path written with slashes as the JSONPath it stands for: `patient/birthTime/@value` is
 /// every `birthTime` of every `patient`, and its `value` attribute; `text()` is an element's
 /// text. A name followed by `[]` is the children of that name together, as one list, for a rule
-/// that reads them as one: `value[]`.
+/// that reads them as one: `value[]`. A name followed by a condition in brackets is the children
+/// of that name that have the value at the condition's path: `observation[templateId/@root=1.2.3]`
+/// is every `observation` with a `templateId` whose `root` is `1.2.3`.
 pub(crate) fn slashed(path: &str) -> String {
     let mut json = String::from("$");
-    for step in path.split('/').filter(|step| !step.is_empty()) {
+    for step in steps_of(path) {
         if step == "text()" {
             json.push_str("['#text']");
         } else if let Some(together) = step.strip_suffix("[]") {
             json.push_str(&format!("['{together}']"));
         } else if step.starts_with('@') {
             json.push_str(&format!("['{step}']"));
+        } else if let Some((name, condition)) =
+            step.strip_suffix(']').and_then(|step| step.split_once('['))
+        {
+            let (within, value) = condition.split_once('=').unwrap_or((condition, ""));
+            json.push_str(&format!("['{name}'][?{}]", held(within, value)));
         } else {
             json.push_str(&format!("['{step}'][*]"));
         }
     }
     json
+}
+
+/// The steps of a path written with slashes: a slash inside brackets is part of its step.
+fn steps_of(path: &str) -> Vec<&str> {
+    let mut steps = Vec::new();
+    let (mut depth, mut start) = (0, 0);
+    for (at, character) in path.char_indices() {
+        match character {
+            '[' => depth += 1,
+            ']' => depth -= 1,
+            '/' if depth == 0 => {
+                steps.push(&path[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    steps.push(&path[start..]);
+    steps.retain(|step| !step.is_empty());
+    steps
+}
+
+/// A JSONPath test that an element has `value` at a path of names within it, the last an
+/// attribute or `text()`.
+fn held(within: &str, value: &str) -> String {
+    match within.split_once('/') {
+        Some((name, rest)) => format!("@['{name}'][?{}]", held(rest, value)),
+        None => {
+            let member = if within == "text()" { "#text" } else { within };
+            format!("@['{member}']=='{value}'")
+        }
+    }
 }
 
 #[cfg(test)]
@@ -272,6 +311,18 @@ mod tests {
             "$['patient'][*]['sdtc:deceasedInd'][*]['@value']"
         );
         assert_eq!(slashed("name/text()"), "$['name'][*]['#text']");
+    }
+
+    #[test]
+    fn a_name_with_a_condition_is_its_children_that_have_the_value_at_the_conditions_path() {
+        assert_eq!(
+            slashed("observation[templateId/@root=1.2.3]/value/@code"),
+            "$['observation'][?@['templateId'][?@['@root']=='1.2.3']]['value'][*]['@code']"
+        );
+        assert_eq!(
+            slashed("code[@codeSystem=1.2]/@code"),
+            "$['code'][?@['@codeSystem']=='1.2']['@code']"
+        );
     }
 
     #[test]
