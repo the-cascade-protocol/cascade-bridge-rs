@@ -1,0 +1,20 @@
+# whole-number: Digits alone as an xsd:integer, where the number is at least the row's `least`, 0
+# where the row names none; anything else is refused.
+
+- name: digits are an xsd:integer, zero among them
+  row: { path: $.refills, predicate: ex:refills, rule: whole-number, gap: ex:numberNotCarried }
+  given: { refills: 0 }
+  writes:
+    - version ex:refills "0"^^xsd:integer
+
+- name: a number below the least is refused
+  row: { path: $.times, predicate: ex:times, rule: whole-number, gap: ex:numberNotCarried, with: { least: "1" } }
+  given: { times: 0 }
+  findings:
+    - { at: /times, gap: ex:numberNotCarried, holding: '"0"' }
+
+- name: a number with a point is refused
+  row: { path: $.refills, predicate: ex:refills, rule: whole-number, gap: ex:numberNotCarried }
+  given: '{ "refills": 2.0 }'
+  findings:
+    - { at: /refills, gap: ex:numberNotCarried, holding: '"2.0"' }

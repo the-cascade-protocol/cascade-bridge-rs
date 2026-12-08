@@ -2,6 +2,7 @@ use crate::codes::CodeSystems;
 use crate::table::{On, Table};
 use crate::term::Term;
 use serde_json::Value;
+use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 
 /// One resource the adapter says is a record.
@@ -42,6 +43,8 @@ pub struct Held<'d> {
     pub resource_type: &'d str,
     pub id: Option<&'d str>,
     pub url: Option<&'d str>,
+    /// The resource itself, for a rule that reads one record from another.
+    pub resource: Option<&'d Value>,
 }
 
 /// What a rule may ask of the whole document.
@@ -50,6 +53,9 @@ pub struct Index<'d> {
     held: Vec<Held<'d>>,
     by_url: HashMap<&'d str, Vec<usize>>,
     by_type_and_id: HashMap<(&'d str, &'d str), Vec<usize>>,
+    by_selector: HashMap<String, usize>,
+    /// What the adapter worked out of the whole document for its own rules.
+    whole: Option<Box<dyn Any + Send + Sync>>,
 }
 
 impl<'d> Index<'d> {
@@ -64,7 +70,30 @@ impl<'d> Index<'d> {
                 .or_default()
                 .push(place);
         }
+        self.by_selector.insert(held.selector.clone(), place);
         self.held.push(held);
+    }
+
+    /// What the document holds at a selector.
+    pub fn at(&self, selector: &str) -> Option<&Held<'d>> {
+        self.by_selector
+            .get(selector)
+            .map(|place| &self.held[*place])
+    }
+
+    /// Everything the document holds at its top level, in order.
+    pub fn all(&self) -> &[Held<'d>] {
+        &self.held
+    }
+
+    /// Keeps what the adapter worked out of the whole document, for its rules to ask.
+    pub fn keep<T: Any + Send + Sync>(&mut self, whole: T) {
+        self.whole = Some(Box::new(whole));
+    }
+
+    /// What the adapter kept, where it is of this type.
+    pub fn kept<T: Any>(&self) -> Option<&T> {
+        self.whole.as_ref()?.downcast_ref()
     }
 
     pub fn at_url<'a>(&'a self, url: &str) -> impl Iterator<Item = &'a Held<'d>> + 'a {

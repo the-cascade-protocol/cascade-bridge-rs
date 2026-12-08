@@ -36,6 +36,8 @@ pub fn shared(name: &str) -> Option<Make> {
         "label" => Label::make,
         "date" => Date::make,
         "day" => Day::make,
+        "not-a-date" => NotADate::make,
+        "whole-number" => WholeNumber::make,
         "one-of" => OneOf::make,
         "boolean" => Boolean::make,
         "stated" => Stated::make,
@@ -397,6 +399,82 @@ impl Rule for Day {
                     out.refuse(&self.gap, pointer, Some(written));
                 }
             }
+        }
+    }
+}
+
+/// **not-a-date.** Nothing is written; a value that is no FHIR date or dateTime is refused.
+struct NotADate {
+    gap: String,
+}
+
+impl NotADate {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(NotADate { gap: row.gap()? }))
+    }
+}
+
+impl Rule for NotADate {
+    fn apply<'t>(&'t self, value: &Value, pointer: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        if value.as_str().and_then(read_date).is_none() {
+            if let Some(written) = literal(value) {
+                out.refuse(&self.gap, pointer, Some(written));
+            }
+        }
+    }
+}
+
+/// **whole-number.** Digits alone as an `xsd:integer`, where the number is at least the row's
+/// `least`, 0 where the row names none; anything else is refused.
+struct WholeNumber {
+    predicate: String,
+    gap: String,
+    least: u64,
+}
+
+impl WholeNumber {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        let least = match row.optional("least") {
+            Some(least) => least
+                .parse()
+                .map_err(|_| format!("`least` is a whole number, not `{least}`"))?,
+            None => 0,
+        };
+        Ok(Box::new(WholeNumber {
+            predicate: row.predicate()?,
+            gap: row.gap()?,
+            least,
+        }))
+    }
+}
+
+/// Digits alone as an `xsd:integer`, where the number is at least `least`.
+pub fn read_whole_number(written: &str, least: u64) -> Option<Term> {
+    let digits = !written.is_empty() && written.bytes().all(|byte| byte.is_ascii_digit());
+    let significant = written.trim_start_matches('0');
+    let large_enough = match significant.parse::<u64>() {
+        Ok(number) => number >= least,
+        // More digits than a u64 holds is more than any `least`; no digits left is zero.
+        Err(_) => !significant.is_empty() || least == 0,
+    };
+    (digits && large_enough).then(|| {
+        let canonical = if significant.is_empty() {
+            "0"
+        } else {
+            significant
+        };
+        term::typed(canonical, format!("{XSD}integer"))
+    })
+}
+
+impl Rule for WholeNumber {
+    fn apply<'t>(&'t self, value: &Value, pointer: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        let Some(written) = as_text(value) else {
+            return;
+        };
+        match read_whole_number(&written, self.least) {
+            Some(number) => out.write(&self.predicate, number),
+            None => out.refuse(&self.gap, pointer, literal(value)),
         }
     }
 }

@@ -1,0 +1,11 @@
+# not-a-date: Nothing is written; a value that is no FHIR date or dateTime is refused.
+
+- name: a date writes nothing and is not refused
+  row: { path: $.start, rule: not-a-date, gap: ex:dateNotCarried }
+  given: { start: "2020-01-02" }
+
+- name: a value that is no date is refused
+  row: { path: $.start, rule: not-a-date, gap: ex:dateNotCarried }
+  given: { start: last spring }
+  findings:
+    - { at: /start, gap: ex:dateNotCarried, holding: '"last spring"' }

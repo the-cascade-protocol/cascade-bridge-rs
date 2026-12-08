@@ -47,6 +47,8 @@ struct HeldFile {
     resource_type: String,
     id: Option<String>,
     url: Option<String>,
+    /// The resource held there, where the rule reads it.
+    resource: Option<Value>,
 }
 
 #[derive(Deserialize, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -118,6 +120,7 @@ pub fn run(
                 resource_type: &held.resource_type,
                 id: held.id.as_deref(),
                 url: held.url.as_deref(),
+                resource: held.resource.as_ref(),
             });
         }
         let ctx = Ctx {
