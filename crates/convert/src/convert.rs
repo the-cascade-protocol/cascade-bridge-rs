@@ -547,12 +547,6 @@ pub fn convert_asking(
     };
     let mut not_built = BTreeMap::new();
     let (records, index) = adapter.records(&document, &source, &mut not_built);
-    if let Some(record) = records.iter().find(|record| !term::is_iri(&record.name)) {
-        return Err(format!(
-            "the adapter names the record at {} by what is no IRI",
-            record.place
-        ));
-    }
     lap("find the records", &mut clock);
 
     let namespaces = adapter.xml();
@@ -607,6 +601,12 @@ pub fn convert_asking(
         let Some(class) = table.class.as_deref() else {
             continue;
         };
+        if !term::is_iri(&record.name) {
+            return Err(format!(
+                "the adapter names the record at {} by what is no IRI",
+                record.place
+            ));
+        }
         of_every_record(record, class, &mut statements, &mut findings);
         let (version, content) = named_by_content(&statements, record, &named);
         if let Some(earlier) = kept.get(record.name.as_str()) {
