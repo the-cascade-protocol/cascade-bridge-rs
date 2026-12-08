@@ -236,6 +236,7 @@ dependencies = [
  "oxsdatatypes",
  "oxttl",
  "regex",
+ "roxmltree",
  "serde",
  "serde-saphyr",
  "serde_json",

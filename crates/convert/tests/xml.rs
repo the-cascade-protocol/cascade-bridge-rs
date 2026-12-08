@@ -32,7 +32,10 @@ fn a_place_is_xpath_by_local_name_namespace_and_position_from_one() {
     assert_eq!(xpath("", NAMESPACES), "");
     assert_eq!(
         xpath("/ClinicalDocument/0/id/1/@root", NAMESPACES),
-        "/*[local-name()='ClinicalDocument' and namespace-uri()='urn:hl7-org:v3']         /*[local-name()='id' and namespace-uri()='urn:hl7-org:v3'][2]/@root"
+        concat!(
+            "/*[local-name()='ClinicalDocument' and namespace-uri()='urn:hl7-org:v3']",
+            "/*[local-name()='id' and namespace-uri()='urn:hl7-org:v3'][2]/@root"
+        )
     );
 }
 
