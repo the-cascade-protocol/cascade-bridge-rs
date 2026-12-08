@@ -22,7 +22,7 @@ pub(crate) fn named(name: &str) -> Option<Make> {
     Some(match name {
         "first-category-in-system" => FirstCategoryInSystem::make,
         "patient-reference" => PatientReference::make,
-        _ => return None,
+        other => return crate::observation::named(other),
     })
 }
 

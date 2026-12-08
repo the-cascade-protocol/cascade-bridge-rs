@@ -71,3 +71,26 @@
 - name: a coding that says why the value is absent is no code, and is not refused here
   row: { path: "$.coding[*]", predicate: ex:code, rule: coding, with: { other: ex:otherCode }, gap: ex:notACoding }
   given: { coding: [{ system: http://terminology.hl7.org/CodeSystem/data-absent-reason, code: unknown }] }
+
+# A row may narrow this. With `iris`, only the systems it lists are written as IRIs. With no
+# `other`, a code in a system that is not written as an IRI is refused at its code. With
+# `reasons: as-codes`, a coding that says why a value is absent is read as any other.
+
+- name: with iris, a system the row does not list is not written as an IRI though it has a form
+  row: { path: "$.coding[*]", predicate: ex:code, rule: coding, with: { iris: http://snomed.info/sct, other: ex:otherCode }, gap: ex:notACoding }
+  given: { coding: [{ system: http://snomed.info/sct, code: "1" }, { system: http://hl7.org/fhir/sid/icd-10-cm, code: J45 }] }
+  writes:
+    - version ex:code <http://snomed.info/id/1>
+    - version ex:otherCode "J45"^^<http://hl7.org/fhir/sid/icd-10-cm>
+
+- name: with no other, a code that is not written as an IRI is refused at its code
+  row: { path: "$.coding[*]", predicate: ex:code, rule: coding, gap: ex:notACoding }
+  given: { coding: [{ system: http://example.org/codes, code: abc }] }
+  findings:
+    - { at: /coding/0/code, gap: ex:notACoding, holding: '"abc"' }
+
+- name: with reasons as codes, a coding that says why a value is absent is a code
+  row: { path: "$.coding[*]", predicate: ex:code, rule: coding, with: { other: ex:otherCode, reasons: as-codes }, gap: ex:notACoding }
+  given: { coding: [{ system: http://terminology.hl7.org/CodeSystem/data-absent-reason, code: unknown }] }
+  writes:
+    - version ex:code <urn:example:absent/unknown>

@@ -1,5 +1,5 @@
 # not-carried: Nothing is written; the value, or its member the row names as `holding`, is
-# reported under the row's gap.
+# reported under the row's gap. With `beside`, only where the resource also has that member.
 
 - name: the value is reported where it stands, holding it
   row: { path: $.recordedDate, rule: not-carried, gap: ex:notCarried }
@@ -19,3 +19,13 @@
   given: { identifier: [{ system: urn:example:ids }] }
   findings:
     - { at: /identifier/0, gap: ex:notCarried }
+
+- name: with beside, the value is reported where the resource has the other member
+  row: { path: $.effectivePeriod.start, rule: not-carried, with: { beside: effectiveDateTime }, gap: ex:notCarried }
+  given: { effectiveDateTime: "2019", effectivePeriod: { start: "2018" } }
+  findings:
+    - { at: /effectivePeriod/start, gap: ex:notCarried, holding: '"2018"' }
+
+- name: with beside, nothing is reported where the resource lacks the other member
+  row: { path: $.effectivePeriod.start, rule: not-carried, with: { beside: effectiveDateTime }, gap: ex:notCarried }
+  given: { effectivePeriod: { start: "2018" } }

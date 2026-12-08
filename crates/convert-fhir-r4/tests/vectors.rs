@@ -19,7 +19,12 @@ fn each_rule_of_the_adapter_passes_its_vectors() {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let adapter = FhirR4::load(&here.join("tables")).unwrap();
     let mut failures = Vec::new();
-    for rule in ["first-category-in-system", "patient-reference"] {
+    for rule in [
+        "first-category-in-system",
+        "patient-reference",
+        "lab-value",
+        "why-not-a-lab-result",
+    ] {
         let yaml =
             std::fs::read_to_string(here.join("vectors").join(format!("{rule}.yaml"))).unwrap();
         let (ran, failed) = vectors::run(

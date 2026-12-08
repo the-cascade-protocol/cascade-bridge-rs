@@ -1,6 +1,7 @@
 use crate::path::Path;
 use crate::rule::Rule;
 use serde::Deserialize;
+use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// Where a row writes: on the record's version unless it says otherwise.
@@ -29,9 +30,10 @@ struct TableFile {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RowFile {
-    /// The resource itself where the row names no path.
+    /// The resource itself where the row names no path. Of several paths, the first that reaches
+    /// a value is read.
     #[serde(default = "whole")]
-    path: String,
+    path: Paths,
     predicate: Option<String>,
     rule: String,
     #[serde(default)]
@@ -41,8 +43,24 @@ pub(crate) struct RowFile {
     on: On,
 }
 
-fn whole() -> String {
-    "$".to_owned()
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum Paths {
+    One(String),
+    FirstOf(Vec<String>),
+}
+
+impl Paths {
+    fn each(&self) -> &[String] {
+        match self {
+            Paths::One(path) => std::slice::from_ref(path),
+            Paths::FirstOf(paths) => paths,
+        }
+    }
+}
+
+fn whole() -> Paths {
+    Paths::One("$".to_owned())
 }
 
 pub struct Table {
@@ -50,13 +68,16 @@ pub struct Table {
     pub kind: String,
     /// The `resourceType` a resource of this kind states.
     pub resource_type: Option<String>,
-    /// The class a record of this kind is.
+    /// Which resources of that type, where the adapter tells several kinds apart.
+    pub when: Option<String>,
+    /// The class a record of this kind is. A kind with none is no record: its rows only report.
     pub class: Option<String>,
     pub rows: Vec<Row>,
 }
 
 pub struct Row {
-    pub path: Path,
+    /// Where the row reads: the first of these that reaches a value.
+    pub paths: Vec<Path>,
     pub on: On,
     /// The row's rule, holding what the row gave it.
     pub rule: Box<dyn Rule>,
@@ -130,7 +151,10 @@ impl RowFile {
         prefixes: &[(&str, &str)],
         rule: &dyn Fn(&str) -> Option<Make>,
     ) -> Result<Row, String> {
-        let refused = |why: String| format!("{kind}, the row at `{}`: {why}", self.path);
+        let refused = |why: String| {
+            let at = self.path.each().join("`, else `");
+            format!("{kind}, the row at `{at}`: {why}")
+        };
         let make = rule(&self.rule).ok_or_else(|| refused(format!("{} is no rule", self.rule)))?;
         let gap = self
             .gap
@@ -159,8 +183,15 @@ impl RowFile {
         if let Some(name) = params.with.keys().next() {
             return Err(refused(format!("the rule {} takes no `{name}`", self.rule)));
         }
+        let paths = self
+            .path
+            .each()
+            .iter()
+            .map(|path| Path::parse(path))
+            .collect::<Result<_, _>>()
+            .map_err(&refused)?;
         Ok(Row {
-            path: Path::parse(&self.path).map_err(&refused)?,
+            paths,
             on: self.on,
             rule: made,
         })
@@ -190,6 +221,7 @@ impl Table {
                 Ok(Table {
                     kind: file.kind.clone(),
                     resource_type: file.from.get("resourceType").cloned(),
+                    when: file.from.get("when").cloned(),
                     class: file.becomes.as_deref().map(|name| expand(name, prefixes)),
                     rows: file
                         .rows
@@ -199,5 +231,21 @@ impl Table {
                 })
             })
             .collect()
+    }
+}
+
+impl Row {
+    /// Calls `found` with each value the row reads in `resource`, and its JSON Pointer from there.
+    pub fn read<'v>(&self, resource: &'v Value, found: &mut dyn FnMut(&'v Value, &str)) {
+        for path in &self.paths {
+            let mut reached = false;
+            path.walk(resource, &mut |value, pointer| {
+                reached = true;
+                found(value, pointer);
+            });
+            if reached {
+                return;
+            }
+        }
     }
 }

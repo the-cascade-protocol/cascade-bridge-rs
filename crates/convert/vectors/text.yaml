@@ -6,11 +6,17 @@
   writes:
     - version ex:status "active "
 
-- name: a whole number is written as an integer
+- name: a number is written as its text, as the source wrote it
   row: { path: $.count, predicate: ex:count, rule: text }
-  given: { count: 3 }
+  given: '{ "count": 3.50 }'
   writes:
-    - version ex:count "3"^^xsd:integer
+    - version ex:count "3.50"
+
+- name: a boolean is written as its text
+  row: { path: $.active, predicate: ex:active, rule: text }
+  given: { active: true }
+  writes:
+    - version ex:active "true"
 
 - name: an object is no value, and nothing is written
   row: { path: $.status, predicate: ex:status, rule: text }

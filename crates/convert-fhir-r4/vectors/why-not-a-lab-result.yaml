@@ -1,0 +1,55 @@
+# why-not-a-lab-result: An Observation that is no lab result is reported, at the resource, once
+# for each thing that decided it: the code of each category coding, and the text of a category
+# with no coding, where it has categories and none is laboratory; with no category, each vital
+# sign's LOINC code; with no category and no LOINC code, its type; and each member of a panel
+# that would otherwise be a lab result.
+#
+# 8867-4 (heart rate) is a vital sign in the adapter's list; 718-7 (haemoglobin) is not.
+
+- name: categories, none laboratory, are each reported by code, or by text where one has no coding
+  row: { rule: why-not-a-lab-result, gap: ex:notALabResult }
+  given:
+    resourceType: Observation
+    category:
+      - { coding: [{ system: http://terminology.hl7.org/CodeSystem/observation-category, code: vital-signs }] }
+      - { text: Bedside }
+  findings:
+    - { at: "", gap: ex:notALabResult, holding: '"vital-signs"' }
+    - { at: "", gap: ex:notALabResult, holding: '"Bedside"' }
+
+- name: with no category, a vital sign's LOINC code is what decided it
+  row: { rule: why-not-a-lab-result, gap: ex:notALabResult }
+  given:
+    resourceType: Observation
+    code: { coding: [{ system: http://loinc.org, code: 8867-4 }] }
+  findings:
+    - { at: "", gap: ex:notALabResult, holding: '"8867-4"' }
+
+- name: with no category and no LOINC code, its type is what is reported
+  row: { rule: why-not-a-lab-result, gap: ex:notALabResult }
+  given:
+    resourceType: Observation
+    code: { coding: [{ system: http://example.org/codes, code: abc }] }
+  findings:
+    - { at: "", gap: ex:notALabResult, holding: '"Observation"' }
+
+- name: a laboratory panel is reported by each of its members
+  row: { rule: why-not-a-lab-result, gap: ex:notALabResult }
+  given:
+    resourceType: Observation
+    category:
+      - { coding: [{ system: http://terminology.hl7.org/CodeSystem/observation-category, code: laboratory }] }
+    hasMember: [{ reference: Observation/a }, { reference: Observation/b }]
+  findings:
+    - { at: "", gap: ex:notALabResult, holding: '"Observation/a"' }
+    - { at: "", gap: ex:notALabResult, holding: '"Observation/b"' }
+
+- name: a panel that no category makes a lab result is reported by its category alone
+  row: { rule: why-not-a-lab-result, gap: ex:notALabResult }
+  given:
+    resourceType: Observation
+    category:
+      - { coding: [{ system: http://terminology.hl7.org/CodeSystem/observation-category, code: survey }] }
+    hasMember: [{ reference: Observation/a }]
+  findings:
+    - { at: "", gap: ex:notALabResult, holding: '"survey"' }

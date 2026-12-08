@@ -1,0 +1,147 @@
+# lab-value: A result's value is of one of five kinds: a valueQuantity or a valueInteger is a
+# quantity, a valueRatio a ratio, a valueRange a range, each number a node of the version named
+# by its role; a valueCodeableConcept is coded, its SNOMED CT and LOINC codes as IRIs and its
+# text or first display as the value's text, a code in any other system refused; a valueString
+# is text.
+#
+# A number is written twice: as the source wrote it, and as a canonical decimal. Its unit is a
+# UCUM unit only where its system is UCUM's; a unit code of another system is refused. A value
+# holding a number that is no decimal, a comparator that is none of FHIR's four, or a comparator
+# on a bound of a range, is text instead: its numbers as the source wrote them and a quantity's
+# unit as its text, no node written for any of its numbers, and what was wrong refused where it
+# stands.
+#
+# A resource given as a string is JSON, so that a number keeps the digits it was written with.
+#
+# Not here, because the converter gets it wrong: a number written with an exponent. The JSON
+# library rewrites `1.5e3` as `1.5e+3` as it reads, so such a number is not kept as written.
+
+- name: a quantity is a node named value, the number as written and as a canonical decimal
+  row: { rule: lab-value }
+  given: '{ "valueQuantity": { "value": 5.50, "unit": "mmol/L", "system": "http://unitsofmeasure.org", "code": "mmol/L" } }'
+  writes:
+    - version cascade:resultValueKind cascade:QuantityResultValue
+    - version cascade:resultQuantity version#value
+    - version#value cascade:decimalValue "5.5"^^xsd:decimal
+    - version#value cascade:writtenValue "5.50"
+    - version#value cascade:ucumUnit "mmol/L"
+    - version#value cascade:unitText "mmol/L"
+
+- name: one of FHIR's four comparators is carried on the node
+  row: { rule: lab-value }
+  given: { valueQuantity: { value: 5, comparator: "<" } }
+  writes:
+    - version cascade:resultValueKind cascade:QuantityResultValue
+    - version cascade:resultQuantity version#value
+    - version#value cascade:decimalValue "5"^^xsd:decimal
+    - version#value cascade:writtenValue "5"
+    - version#value cascade:quantityComparator "<"
+
+- name: a unit code of another system is refused, and the unit's text is still carried
+  row: { rule: lab-value }
+  given: { valueQuantity: { value: 5, unit: tablets, system: http://example.org/units, code: tab } }
+  writes:
+    - version cascade:resultValueKind cascade:QuantityResultValue
+    - version cascade:resultQuantity version#value
+    - version#value cascade:decimalValue "5"^^xsd:decimal
+    - version#value cascade:writtenValue "5"
+    - version#value cascade:unitText "tablets"
+  findings:
+    - { at: /valueQuantity/code, gap: fhirr4:labResultUnitCodeOutsideUcum, holding: '"tab"' }
+
+- name: a valueInteger is a quantity with no unit
+  row: { rule: lab-value }
+  given: { valueInteger: 7 }
+  writes:
+    - version cascade:resultValueKind cascade:QuantityResultValue
+    - version cascade:resultQuantity version#value
+    - version#value cascade:decimalValue "7"^^xsd:decimal
+    - version#value cascade:writtenValue "7"
+
+- name: a ratio is two nodes, named numerator and denominator
+  row: { rule: lab-value }
+  given: { valueRatio: { numerator: { value: 1 }, denominator: { value: 128 } } }
+  writes:
+    - version cascade:resultValueKind cascade:RatioResultValue
+    - version cascade:resultRatioNumerator version#numerator
+    - version#numerator cascade:decimalValue "1"^^xsd:decimal
+    - version#numerator cascade:writtenValue "1"
+    - version cascade:resultRatioDenominator version#denominator
+    - version#denominator cascade:decimalValue "128"^^xsd:decimal
+    - version#denominator cascade:writtenValue "128"
+
+- name: a range is a node for each bound it gives
+  row: { rule: lab-value }
+  given: { valueRange: { low: { value: 3 } } }
+  writes:
+    - version cascade:resultValueKind cascade:RangeResultValue
+    - version cascade:resultValueRangeLow version#range-low
+    - version#range-low cascade:decimalValue "3"^^xsd:decimal
+    - version#range-low cascade:writtenValue "3"
+
+- name: a coded value is its SNOMED CT and LOINC codes, and its text
+  row: { rule: lab-value }
+  given:
+    valueCodeableConcept:
+      text: Negative
+      coding:
+        - { system: http://snomed.info/sct, code: "260385009", display: Negative (qualifier value) }
+        - { system: http://loinc.org, code: LA6577-6 }
+  writes:
+    - version cascade:resultValueKind cascade:CodedResultValue
+    - version cascade:resultValueText "Negative"
+    - version cascade:resultValueCode <http://snomed.info/id/260385009>
+    - version cascade:resultValueCode <http://loinc.org/rdf/LA6577-6>
+
+- name: a coded value with no text takes its first display, and a code in another system is refused
+  row: { rule: lab-value }
+  given:
+    valueCodeableConcept:
+      coding:
+        - { system: http://example.org/codes, code: neg }
+        - { system: http://snomed.info/sct, code: "260385009", display: Negative (qualifier value) }
+  writes:
+    - version cascade:resultValueKind cascade:CodedResultValue
+    - version cascade:resultValueText "Negative (qualifier value)"
+    - version cascade:resultValueCode <http://snomed.info/id/260385009>
+  findings:
+    - { at: /valueCodeableConcept/coding/0/code, gap: fhirr4:labResultValueCode, holding: '"neg"' }
+
+- name: a valueString is text
+  row: { rule: lab-value }
+  given: { valueString: trace }
+  writes:
+    - version cascade:resultValueKind cascade:TextResultValue
+    - version cascade:resultValueText "trace"
+
+- name: a quantity whose number is no decimal is text, with its unit, and no node
+  row: { rule: lab-value }
+  given: { valueQuantity: { value: "5,5", unit: mmol/L, system: http://unitsofmeasure.org, code: mmol/L } }
+  writes:
+    - version cascade:resultValueKind cascade:TextResultValue
+    - version cascade:resultValueText "5,5"
+    - version cascade:resultUnitText "mmol/L"
+  findings:
+    - { at: /valueQuantity/value, gap: fhirr4:labResultNumberRefused, holding: '"5,5"' }
+
+- name: a comparator that is none of the four makes the value text, written with it
+  row: { rule: lab-value }
+  given: { valueQuantity: { value: 5, comparator: "~" } }
+  writes:
+    - version cascade:resultValueKind cascade:TextResultValue
+    - version cascade:resultValueText "~5"
+  findings:
+    - { at: /valueQuantity/comparator, gap: fhirr4:labResultNumberRefused, holding: '"~"' }
+
+- name: a comparator on a bound makes the range text, and neither bound is a node
+  row: { rule: lab-value }
+  given: { valueRange: { low: { value: 3, comparator: ">", unit: mg }, high: { value: 9 } } }
+  writes:
+    - version cascade:resultValueKind cascade:TextResultValue
+    - version cascade:resultValueText "3-9 mg"
+  findings:
+    - { at: /valueRange/low/comparator, gap: fhirr4:labResultBoundWithComparator, holding: '">"' }
+
+- name: a result with no value has no kind
+  row: { rule: lab-value }
+  given: { status: final }

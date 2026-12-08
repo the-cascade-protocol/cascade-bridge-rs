@@ -2,8 +2,6 @@ use crate::term::{self, Term};
 use serde_json::Value;
 use serde_json_path::JsonPath;
 
-const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
-
 /// Where a row reads, from the record's resource: a JSONPath (RFC 9535).
 pub struct Path(JsonPath);
 
@@ -22,15 +20,13 @@ impl Path {
     }
 }
 
-/// A JSON string, whole number or boolean as the literal it is written as. An array, an object,
-/// null and a number with a fraction give none.
+/// A JSON string, number or boolean as the text it is written as. An array, an object and null
+/// give none.
 pub fn literal(value: &Value) -> Option<Term> {
     match value {
         Value::String(written) => Some(term::text(written.as_str())),
-        Value::Bool(truth) => Some(term::typed(truth.to_string(), format!("{XSD}boolean"))),
-        Value::Number(number) if number.is_i64() || number.is_u64() => {
-            Some(term::typed(number.to_string(), format!("{XSD}integer")))
-        }
+        Value::Number(number) => Some(term::text(number.to_string())),
+        Value::Bool(truth) => Some(term::text(truth.to_string())),
         _ => None,
     }
 }

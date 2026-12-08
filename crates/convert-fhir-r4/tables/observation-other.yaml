@@ -1,0 +1,9 @@
+# An Observation that is no lab result is no record: nothing in it is carried, and it is reported.
+kind: ObservationThatIsNoLabResult
+from: { resourceType: Observation, when: not-a-lab-result }
+
+rows:
+  - { rule: why-not-a-lab-result, gap: fhirr4:observationNotLabResult }
+  - { path: "$.component[*].code.coding[*].code", rule: not-carried, gap: fhirr4:observationComponentDataNotCarried }
+  - { path: "$.component[*].valueCodeableConcept.coding[*].code", rule: not-carried, gap: fhirr4:observationComponentDataNotCarried }
+  - { path: "$.component[*].valueCodeableConcept.coding[*].display", rule: not-carried, gap: fhirr4:observationComponentDataNotCarried }

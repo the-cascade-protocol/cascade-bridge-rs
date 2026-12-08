@@ -22,3 +22,5 @@ rows:
   - { path: "$.identifier[*]", rule: not-carried, with: { holding: value },
       gap: fhirr4:businessIdentifierNotCarried }
   - { path: $.recordedDate, rule: not-carried, gap: fhirr4:conditionRecordedDateNotCarried }
+  - { path: $._onsetDateTime, rule: not-built, with: { what: a reason a date is absent } }
+  - { path: $._abatementDateTime, rule: not-built, with: { what: a reason a date is absent } }

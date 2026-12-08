@@ -1,0 +1,28 @@
+kind: LabResult
+from: { resourceType: Observation, when: lab-result }
+becomes: cascade:LaboratoryTestResult
+
+rows:
+  - { path: $.code, predicate: cascade:testName, rule: label }
+  - { path: "$.code.coding[*]", predicate: cascade:testCode, rule: coding,
+      with: { iris: "http://loinc.org http://snomed.info/sct", other: cascade:testCodeInOtherSystem, reasons: as-codes } }
+  - { path: "$.interpretation[*].coding[*]", predicate: cascade:resultInterpretationCode, rule: coding,
+      with: { iris: "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation", reasons: as-codes },
+      gap: fhirr4:labResultInterpretationNotCarried }
+  - { rule: lab-value }
+  - { path: [$.effectiveDateTime, $.effectivePeriod.start, $.effectiveInstant],
+      predicate: cascade:resultClinicallyRelevantTime, rule: date }
+  - { path: $.effectivePeriod.end, rule: not-carried, gap: fhirr4:labResultEffectivePeriodEndNotCarried }
+  - { path: $.effectivePeriod.start, rule: not-carried, with: { beside: effectiveDateTime },
+      gap: fhirr4:labResultEffectivePeriodStartBesideDateTime }
+  - { path: $.status, predicate: cascade:workflowStatus, rule: text }
+  - { path: "$.note[*].text", predicate: cascade:addedNoteText, rule: text }
+  - { path: $.issued, rule: not-carried, gap: fhirr4:issuedNotCarried }
+  - { path: "$.performer[*].reference", rule: not-carried, gap: fhirr4:performerCarriedOnlyAsOneOrganizationRecord }
+  - { path: "$.component[*].code.coding[*].code", rule: not-carried, gap: fhirr4:observationComponentDataNotCarried }
+  - { path: "$.component[*].valueCodeableConcept.coding[*].code", rule: not-carried, gap: fhirr4:observationComponentDataNotCarried }
+  - { path: "$.component[*].valueCodeableConcept.coding[*].display", rule: not-carried, gap: fhirr4:observationComponentDataNotCarried }
+  - { path: $.referenceRange, rule: not-built, with: { what: a lab result's reference ranges } }
+  - { path: $.identifier, rule: not-built, with: { what: a lab result's identifiers } }
+  - { path: $.dataAbsentReason, rule: not-built, with: { what: a lab result's dataAbsentReason } }
+  - { path: $._effectiveDateTime, rule: not-built, with: { what: a reason a date is absent } }

@@ -11,7 +11,7 @@ mod table;
 pub mod term;
 pub mod vectors;
 
-pub use codes::CodeSystems;
+pub use codes::{notations, CodeSystems};
 pub use convert::{convert, Converted};
 pub use naming::{ni_name, record_name};
 pub use path::{literal, Path};

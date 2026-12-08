@@ -66,40 +66,29 @@ pub fn convert(bytes: &[u8], adapter: &dyn Adapter) -> Result<Converted, String>
     if !adapter.accepts(&document) {
         return Err("the adapter does not read this document".to_owned());
     }
-    let (records, index) = adapter.records(&document, &named);
+    let mut not_built = BTreeMap::new();
+    let (records, index) = adapter.records(&document, &named, &mut not_built);
     lap("find the records", &mut clock);
 
     let tables = adapter.tables();
     let every = tables.iter().find(|table| table.kind == "all");
     let mut graph = String::new();
     let mut triples = 0;
+    let mut written = 0;
     let mut findings = Vec::new();
-    let mut not_built = BTreeMap::new();
     let mut statements: Vec<Statement> = Vec::new();
     for (arrival, record) in records.iter().enumerate() {
         let table = &tables[record.table];
-        let class = table
-            .class
-            .as_deref()
-            .ok_or_else(|| format!("the table of {} names no class", table.kind))?;
         statements.clear();
-        statements.push(Statement {
-            subject: Subject::Record,
-            predicate: RDF_TYPE,
-            object: term::iri(class).into(),
-        });
-        statements.push(Statement {
-            subject: Subject::Version,
-            predicate: SPECIALIZATION_OF,
-            object: term::iri(record.name.as_str()).into(),
-        });
         let ctx = Ctx {
             record,
             index: &index,
             codes: adapter.codes(),
             document: &named,
         };
-        for row in every
+        // The rows every record has are not read for a kind that is no record.
+        let shared = every.filter(|_| table.class.is_some());
+        for row in shared
             .into_iter()
             .flat_map(|table| &table.rows)
             .chain(&table.rows)
@@ -111,10 +100,24 @@ pub fn convert(bytes: &[u8], adapter: &dyn Adapter) -> Result<Converted, String>
                 record,
                 on: row.on,
             };
-            row.path.walk(record.resource, &mut |value, pointer| {
+            row.read(record.resource, &mut |value, pointer| {
                 row.rule.apply(value, pointer, &ctx, &mut out)
             });
         }
+        let Some(class) = table.class.as_deref() else {
+            continue;
+        };
+        written += 1;
+        statements.push(Statement {
+            subject: Subject::Record,
+            predicate: RDF_TYPE,
+            object: term::iri(class).into(),
+        });
+        statements.push(Statement {
+            subject: Subject::Version,
+            predicate: SPECIALIZATION_OF,
+            object: term::iri(record.name.as_str()).into(),
+        });
         if record.step.contains("/contained/") {
             *not_built
                 .entry("a contained record's own selector".to_owned())
@@ -174,7 +177,7 @@ pub fn convert(bytes: &[u8], adapter: &dyn Adapter) -> Result<Converted, String>
         graph,
         triples,
         findings,
-        records: records.len(),
+        records: written,
         not_built,
         timings,
     })

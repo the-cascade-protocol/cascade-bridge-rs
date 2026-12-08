@@ -13,6 +13,29 @@ const HIDDEN_LABEL: &str = "http://www.w3.org/2004/02/skos/core#hiddenLabel";
 const CODING_SYSTEM_URI: &str = "https://ns.cascadeprotocol.org/cascade#codingSystemUri";
 const URI_SPACE: &str = "http://rdfs.org/ns/void#uriSpace";
 
+/// The notation of each concept of a scheme in a vocabulary file.
+pub fn notations(turtle: &str, scheme: &str) -> Result<HashSet<String>, String> {
+    let mut in_scheme = HashSet::new();
+    let mut notations = Vec::new();
+    for triple in TurtleParser::new().for_slice(turtle) {
+        let triple = triple.map_err(|error| error.to_string())?;
+        match (triple.predicate.as_str(), &triple.object) {
+            (IN_SCHEME, oxrdf::Term::NamedNode(stated)) if stated.as_str() == scheme => {
+                in_scheme.insert(triple.subject.to_string());
+            }
+            (NOTATION, oxrdf::Term::Literal(notation)) => {
+                notations.push((triple.subject.to_string(), notation.value().to_owned()));
+            }
+            _ => {}
+        }
+    }
+    Ok(notations
+        .into_iter()
+        .filter(|(subject, _)| in_scheme.contains(subject))
+        .map(|(_, notation)| notation)
+        .collect())
+}
+
 /// The code systems a coding's system is read as, and the stem of the IRIs its codes are written as.
 #[derive(Default)]
 pub struct CodeSystems {
@@ -20,6 +43,7 @@ pub struct CodeSystems {
     by_other_name: HashMap<String, String>,
     stems: HashMap<String, String>,
     absent_reasons: HashSet<String>,
+    lists: HashMap<String, HashSet<String>>,
 }
 
 impl CodeSystems {
@@ -97,6 +121,17 @@ impl CodeSystems {
     pub fn code_iri(&self, system: &str, code: &str) -> Option<String> {
         let stem = self.stems.get(system)?;
         Some(format!("{stem}{}", urlencoding::encode(code)))
+    }
+
+    /// Adds a list of codes a rule asks about by name.
+    pub fn list(&mut self, name: &str, codes: HashSet<String>) {
+        self.lists.insert(name.to_owned(), codes);
+    }
+
+    pub fn is_listed(&self, list: &str, code: &str) -> bool {
+        self.lists
+            .get(list)
+            .is_some_and(|codes| codes.contains(code))
     }
 
     pub fn is_absent_reason(&self, iri: &str) -> bool {

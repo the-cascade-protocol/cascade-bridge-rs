@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 struct Vector {
     name: String,
     row: RowFile,
-    /// The resource the row reads.
+    /// The resource the row reads. Written as a string, it is JSON, for a number whose digits matter.
     given: Value,
     /// What the record stands in, where the rule asks: a Bundle entry.
     #[serde(default)]
@@ -77,6 +77,12 @@ pub fn run(
     let vectors: Vec<Vector> = serde_saphyr::from_str(yaml).map_err(|error| error.to_string())?;
     let mut failures = Vec::new();
     for vector in &vectors {
+        let given = match &vector.given {
+            Value::String(json) => {
+                serde_json::from_str(json).map_err(|error| format!("{}: {error}", vector.name))?
+            }
+            given => given.clone(),
+        };
         let row = vector
             .row
             .made(&vector.name, &BTreeMap::new(), prefixes, rule)?;
@@ -86,7 +92,7 @@ pub fn run(
             selector: "/entry/0".to_owned(),
             step: "/resource".to_owned(),
             envelope: &vector.envelope,
-            resource: &vector.given,
+            resource: &given,
         };
         let mut index = Index::default();
         for held in &vector.held {
@@ -112,7 +118,7 @@ pub fn run(
             record: &record,
             on: row.on,
         };
-        row.path.walk(&vector.given, &mut |value, pointer| {
+        row.read(&given, &mut |value, pointer| {
             row.rule.apply(value, pointer, &ctx, &mut out)
         });
 

@@ -174,7 +174,13 @@ pub trait Adapter {
     fn accepts(&self, document: &Value) -> bool;
     /// Which resources of the document are records, and what a rule may ask of the whole of it.
     /// `named` is the document's name.
-    fn records<'d>(&self, document: &'d Value, named: &str) -> (Vec<Record<'d>>, Index<'d>);
+    /// A kind of resource the adapter does not read yet is counted in `not_built`.
+    fn records<'d>(
+        &self,
+        document: &'d Value,
+        named: &str,
+        not_built: &mut BTreeMap<String, usize>,
+    ) -> (Vec<Record<'d>>, Index<'d>);
     /// The adapter's tables, one of the kind `all` for every record.
     fn tables(&self) -> &[Table];
     fn codes(&self) -> &CodeSystems;

@@ -34,6 +34,7 @@ pub fn shared(name: &str) -> Option<Make> {
         "code-in-system" => CodeInSystem::make,
         "absent-reason" => AbsentReason::make,
         "not-carried" => NotCarried::make,
+        "not-built" => NotBuilt::make,
         _ => return None,
     })
 }
@@ -50,7 +51,8 @@ pub fn items(of: Option<&Value>) -> &[Value] {
     }
 }
 
-fn as_text(value: &Value) -> Option<String> {
+/// A string, number or boolean as its text.
+pub fn as_text(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(text.clone()),
         Value::Number(number) => Some(number.to_string()),
@@ -244,17 +246,36 @@ impl Rule for Instant {
 /// system on the row's `other` predicate. One with no system, or a code of blanks, is refused at
 /// its code; one with no code, at its system; one whose system is no absolute URI, at its system
 /// and at its code. A coding that says why a value is absent is not a code.
+///
+/// A row may narrow this. With `iris`, only the systems it lists are written as IRIs. With no
+/// `other`, a code in a system that is not written as an IRI is refused at its code. With
+/// `reasons: as-codes`, a coding that says why a value is absent is read as any other.
 struct Coding {
     predicate: String,
-    other: String,
+    iris: Option<Vec<String>>,
+    other: Option<String>,
+    reasons_are_codes: bool,
     gap: String,
 }
 
 impl Coding {
     fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        let reasons_are_codes = match row.optional("reasons").as_deref() {
+            None => false,
+            Some("as-codes") => true,
+            Some(other) => {
+                return Err(format!(
+                    "`reasons` is `as-codes` or left out, not `{other}`"
+                ))
+            }
+        };
         Ok(Box::new(Coding {
             predicate: row.predicate()?,
-            other: row.optional_iri("other").ok_or("the rule coding needs `other`, the predicate of a code in a system with no IRI form")?,
+            iris: row
+                .optional("iris")
+                .map(|systems| systems.split_whitespace().map(str::to_owned).collect()),
+            other: row.optional_iri("other"),
+            reasons_are_codes,
             gap: row.gap()?,
         }))
     }
@@ -266,12 +287,24 @@ impl Rule for Coding {
         let code = member(value, "code");
         let (read, code_read) = read_coding(value, ctx);
         if let (Some(system), Some(code)) = (&read, &code_read) {
-            if is_absence(system) {
+            if is_absence(system) && !self.reasons_are_codes {
                 return;
             }
-            match ctx.codes.code_iri(system, code) {
-                Some(code) => out.write(&self.predicate, term::iri(code)),
-                None => out.write(&self.other, term::typed(code.clone(), system.clone())),
+            let as_iri = self
+                .iris
+                .as_ref()
+                .is_none_or(|systems| systems.contains(system));
+            match (
+                ctx.codes.code_iri(system, code).filter(|_| as_iri),
+                &self.other,
+            ) {
+                (Some(code), _) => out.write(&self.predicate, term::iri(code)),
+                (None, Some(other)) => out.write(other, term::typed(code.clone(), system.clone())),
+                (None, None) => out.refuse(
+                    &self.gap,
+                    &format!("{pointer}/code"),
+                    member(value, "code").and_then(literal),
+                ),
             }
             return;
         }
@@ -432,10 +465,11 @@ impl Rule for AbsentReason {
 }
 
 /// **not-carried.** Nothing is written; the value, or its member the row names as `holding`, is
-/// reported under the row's gap.
+/// reported under the row's gap. With `beside`, only where the resource also has that member.
 struct NotCarried {
     gap: String,
     holding: Option<String>,
+    beside: Option<String>,
 }
 
 impl NotCarried {
@@ -443,16 +477,95 @@ impl NotCarried {
         Ok(Box::new(NotCarried {
             gap: row.gap()?,
             holding: row.optional("holding"),
+            beside: row.optional("beside"),
         }))
     }
 }
 
 impl Rule for NotCarried {
-    fn apply<'t>(&'t self, value: &Value, pointer: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+    fn apply<'t>(&'t self, value: &Value, pointer: &str, ctx: &Ctx, out: &mut Out<'_, 't>) {
+        if self
+            .beside
+            .as_ref()
+            .is_some_and(|name| member(ctx.record.resource, name).is_none())
+        {
+            return;
+        }
         let holding = match &self.holding {
             Some(name) => member(value, name).and_then(literal),
             None => literal(value),
         };
         out.refuse(&self.gap, pointer, holding);
     }
+}
+
+/// **not-built.** A member today's adapter reads and this converter does not yet: counted, so
+/// that a run says so. Not a rule of the specification.
+struct NotBuilt {
+    what: String,
+}
+
+impl NotBuilt {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(NotBuilt {
+            what: row.text("what")?,
+        }))
+    }
+}
+
+impl Rule for NotBuilt {
+    fn apply<'t>(&'t self, _: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        out.not_built(&self.what);
+    }
+}
+
+static DECIMAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$")
+        .expect("a regular expression")
+});
+
+/// A FHIR decimal as a canonical `xsd:decimal`: no exponent, no leading or trailing zero, no sign
+/// on zero. A value that is no decimal, or one whose exponent would add more than 20 zeros
+/// either side of the point, gives none.
+pub fn read_decimal(written: &str) -> Option<String> {
+    if !DECIMAL.is_match(written) {
+        return None;
+    }
+    let negative = written.starts_with('-');
+    let unsigned = written.trim_start_matches(['+', '-']);
+    let (mantissa, exponent) = match unsigned.split_once(['e', 'E']) {
+        Some((mantissa, exponent)) => (mantissa, exponent.parse::<i64>().ok()?),
+        None => (unsigned, 0),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = format!("{whole}{fraction}");
+    let places = i64::try_from(digits.len()).ok()?;
+    let point = i64::try_from(whole.len()).ok()?.checked_add(exponent)?;
+    if point + 20 < 0 || point - places > 20 {
+        return None;
+    }
+    let zeros = |count: i64| "0".repeat(usize::try_from(count).unwrap_or_default());
+    let (whole, fraction) = if point <= 0 {
+        (String::new(), format!("{}{digits}", zeros(-point)))
+    } else if point >= places {
+        (format!("{digits}{}", zeros(point - places)), String::new())
+    } else {
+        let (whole, fraction) = digits.split_at(usize::try_from(point).ok()?);
+        (whole.to_owned(), fraction.to_owned())
+    };
+    let whole = whole.trim_start_matches('0');
+    let fraction = fraction.trim_end_matches('0');
+    let mut magnitude = if whole.is_empty() {
+        "0".to_owned()
+    } else {
+        whole.to_owned()
+    };
+    if !fraction.is_empty() {
+        magnitude = format!("{magnitude}.{fraction}");
+    }
+    Some(if negative && magnitude != "0" {
+        format!("-{magnitude}")
+    } else {
+        magnitude
+    })
 }
