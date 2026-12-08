@@ -87,7 +87,11 @@ fn name_and_parse(bytes: &[u8]) -> (String, serde_json::Result<Value>) {
     (ni_name(bytes), numbers::parse(bytes))
 }
 
-/// Converts one document. `facts` is what the caller says of it beside its octets.
+/// Whether an adapter reads a document: it is JSON, and of the adapter's format.
+pub fn accepts(bytes: &[u8], adapter: &dyn Adapter) -> bool {
+    serde_json::from_slice(bytes).is_ok_and(|document| adapter.accepts(&document))
+}
+
 /// The document and the conversion, said once for every record: what the caller supplied, that
 /// the document is an entity the conversion used, and the adapter release and this software the
 /// conversion is associated with.
@@ -162,6 +166,7 @@ const SOFTWARE: &str = "Cascade Convert";
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 const PAV_VERSION: &str = "http://purl.org/pav/version";
 
+/// Converts one document. `facts` is what the caller says of it beside its octets.
 pub fn convert(
     bytes: &[u8],
     adapter: &dyn Adapter,

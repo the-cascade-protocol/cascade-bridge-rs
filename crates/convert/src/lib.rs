@@ -14,7 +14,7 @@ pub mod term;
 pub mod vectors;
 
 pub use codes::{exact_matches, notations, CodeSystems};
-pub use convert::{convert, Converted};
+pub use convert::{accepts, convert, Converted};
 pub use facts::{normalised_base_url, Facts, Supplied};
 pub use naming::{ni_name, record_name};
 pub use numbers::parse;
