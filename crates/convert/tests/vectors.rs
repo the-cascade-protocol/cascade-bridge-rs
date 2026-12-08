@@ -1,4 +1,4 @@
-//! Each shared rule passes its vectors.
+//! Every vector file in `vectors/` is run.
 
 use cascade_convert::{rules, vectors, CodeSystems};
 use std::path::Path;
@@ -22,18 +22,17 @@ fn each_shared_rule_passes_its_vectors() {
     )
     .unwrap();
     let mut failures = Vec::new();
-    for rule in [
-        "text",
-        "label",
-        "date",
-        "instant",
-        "coding",
-        "code-in-system",
-        "absent-reason",
-        "not-carried",
-    ] {
+    let mut files: Vec<String> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.ends_with(".yaml"))
+        .collect();
+    files.sort();
+    assert!(!files.is_empty(), "no vector file in {}", folder.display());
+    for file in &files {
+        let rule = file.trim_end_matches(".yaml");
         let (ran, failed) = vectors::run(
-            &read(&format!("{rule}.yaml")),
+            &read(file),
             &PREFIXES,
             &rules::shared,
             &codes,
