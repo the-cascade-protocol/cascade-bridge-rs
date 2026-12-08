@@ -94,3 +94,9 @@
   given: { coding: [{ system: http://terminology.hl7.org/CodeSystem/data-absent-reason, code: unknown }] }
   writes:
     - version ex:code <urn:example:absent/unknown>
+
+- name: with reasons a gap, a coding that says why a value is absent is refused at its code under it
+  row: { path: "$.coding[*]", predicate: ex:code, rule: coding, with: { other: ex:otherCode, reasons: ex:reasonNotCarried }, gap: ex:notACoding }
+  given: { coding: [{ system: http://terminology.hl7.org/CodeSystem/data-absent-reason, code: unknown }] }
+  findings:
+    - { at: /coding/0/code, gap: ex:reasonNotCarried, holding: '"unknown"' }

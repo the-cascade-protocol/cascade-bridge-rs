@@ -1,0 +1,9 @@
+# first: Of a list, the first value as written; each later one is refused at itself.
+
+- name: the first is written and each later one refused
+  row: { path: $.category, predicate: ex:category, rule: first, gap: ex:categoryRepeated }
+  given: { category: [food, medication] }
+  writes:
+    - version ex:category "food"
+  findings:
+    - { at: /category/1, gap: ex:categoryRepeated, holding: '"medication"' }

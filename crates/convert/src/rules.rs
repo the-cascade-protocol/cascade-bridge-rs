@@ -28,6 +28,11 @@ const DATA_ABSENT_REASON_EXTENSION: &str =
 pub fn shared(name: &str) -> Option<Make> {
     Some(match name {
         "text" => Text::make,
+        "said" => Said::make,
+        "first" => First::make,
+        "amount-and-unit" => AmountAndUnit::make,
+        "iri-in-systems" => IriInSystems::make,
+        "coding-not-carried" => CodingNotCarried::make,
         "label" => Label::make,
         "date" => Date::make,
         "day" => Day::make,
@@ -103,6 +108,154 @@ impl Rule for Text {
     fn apply<'t>(&'t self, value: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
         if let Some(written) = literal(value) {
             out.write(&self.predicate, written);
+        }
+    }
+}
+
+/// **said.** The value as written, where it is more than white space.
+struct Said {
+    predicate: String,
+}
+
+impl Said {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(Said {
+            predicate: row.predicate()?,
+        }))
+    }
+}
+
+impl Rule for Said {
+    fn apply<'t>(&'t self, value: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        if as_text(value).is_some_and(|text| !text.trim().is_empty()) {
+            if let Some(written) = literal(value) {
+                out.write(&self.predicate, written);
+            }
+        }
+    }
+}
+
+/// **first.** Of a list, the first value as written; each later one is refused at itself.
+struct First {
+    predicate: String,
+    gap: String,
+}
+
+impl First {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(First {
+            predicate: row.predicate()?,
+            gap: row.gap()?,
+        }))
+    }
+}
+
+impl Rule for First {
+    fn apply<'t>(&'t self, value: &Value, pointer: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        for (place, item) in items(Some(value)).iter().enumerate() {
+            match (place, literal(item)) {
+                (0, Some(first)) => out.write(&self.predicate, first),
+                (0, None) => {}
+                (_, holding) => out.refuse(&self.gap, &format!("{pointer}/{place}"), holding),
+            }
+        }
+    }
+}
+
+/// **amount-and-unit.** A Quantity as text: its value, then a space and its unit where it has
+/// one. One with no value writes nothing.
+struct AmountAndUnit {
+    predicate: String,
+}
+
+impl AmountAndUnit {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(AmountAndUnit {
+            predicate: row.predicate()?,
+        }))
+    }
+}
+
+impl Rule for AmountAndUnit {
+    fn apply<'t>(&'t self, value: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        let Some(amount) = member(value, "value").and_then(as_text) else {
+            return;
+        };
+        let text = match member(value, "unit").and_then(as_text) {
+            Some(unit) => format!("{amount} {unit}"),
+            None => amount,
+        };
+        out.write(&self.predicate, term::text(text));
+    }
+}
+
+/// **iri-in-systems.** A coding in one of the row's `systems`, written exactly, as its code's
+/// IRI. A code in any other system, or in none, is refused at the code under the row's
+/// `outside`, and a coding with a system and no code at its system under the row's `no-code`,
+/// where the row names them.
+struct IriInSystems {
+    predicate: String,
+    systems: Vec<String>,
+    outside: Option<String>,
+    no_code: Option<String>,
+}
+
+impl IriInSystems {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(IriInSystems {
+            predicate: row.predicate()?,
+            systems: row
+                .text("systems")?
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect(),
+            outside: row.optional_iri("outside"),
+            no_code: row.optional_iri("no-code"),
+        }))
+    }
+}
+
+impl Rule for IriInSystems {
+    fn apply<'t>(&'t self, value: &Value, pointer: &str, ctx: &Ctx, out: &mut Out<'_, 't>) {
+        let system = member(value, "system");
+        let Some(code) = member(value, "code") else {
+            if let (Some(system), Some(gap)) = (system, &self.no_code) {
+                out.refuse(gap, &format!("{pointer}/system"), literal(system));
+            }
+            return;
+        };
+        let read = system
+            .and_then(Value::as_str)
+            .filter(|system| self.systems.iter().any(|one| one == system))
+            .zip(as_text(code))
+            .and_then(|(system, code)| ctx.codes.code_iri(system, code.trim()));
+        match (read, &self.outside) {
+            (Some(code), _) => out.write(&self.predicate, term::iri(code)),
+            (None, Some(gap)) => out.refuse(gap, &format!("{pointer}/code"), literal(code)),
+            (None, None) => {}
+        }
+    }
+}
+
+/// **coding-not-carried.** Nothing is written; a coding is reported at its code, holding it,
+/// else at its system.
+struct CodingNotCarried {
+    gap: String,
+}
+
+impl CodingNotCarried {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(CodingNotCarried { gap: row.gap()? }))
+    }
+}
+
+impl Rule for CodingNotCarried {
+    fn apply<'t>(&'t self, value: &Value, pointer: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        for name in ["code", "system"] {
+            if let Some(held) = member(value, name) {
+                out.refuse(&self.gap, &format!("{pointer}/{name}"), literal(held));
+                return;
+            }
         }
     }
 }
@@ -371,26 +524,22 @@ impl Rule for Instant {
 ///
 /// A row may narrow this. With `iris`, only the systems it lists are written as IRIs. With no
 /// `other`, a code in a system that is not written as an IRI is refused at its code. With
-/// `reasons: as-codes`, a coding that says why a value is absent is read as any other.
+/// `reasons: as-codes`, a coding that says why a value is absent is read as any other; with
+/// `reasons` a gap, it is refused at its code under that gap.
 struct Coding {
     predicate: String,
     iris: Option<Vec<String>>,
     other: Option<String>,
     reasons_are_codes: bool,
+    /// The gap a coding that says why a value is absent is refused under.
+    reasons_refused: Option<String>,
     gap: String,
 }
 
 impl Coding {
     fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
-        let reasons_are_codes = match row.optional("reasons").as_deref() {
-            None => false,
-            Some("as-codes") => true,
-            Some(other) => {
-                return Err(format!(
-                    "`reasons` is `as-codes` or left out, not `{other}`"
-                ))
-            }
-        };
+        let reasons = row.optional_iri("reasons");
+        let reasons_are_codes = reasons.as_deref() == Some("as-codes");
         Ok(Box::new(Coding {
             predicate: row.predicate()?,
             iris: row
@@ -398,6 +547,7 @@ impl Coding {
                 .map(|systems| systems.split_whitespace().map(str::to_owned).collect()),
             other: row.optional_iri("other"),
             reasons_are_codes,
+            reasons_refused: reasons.filter(|_| !reasons_are_codes),
             gap: row.gap()?,
         }))
     }
@@ -410,6 +560,10 @@ impl Rule for Coding {
         let (read, code_read) = read_coding(value, ctx);
         if let (Some(system), Some(code)) = (&read, &code_read) {
             if is_absence(system) && !self.reasons_are_codes {
+                if let Some(gap) = &self.reasons_refused {
+                    let code = member(value, "code").and_then(literal);
+                    out.refuse(gap, &format!("{pointer}/code"), code);
+                }
                 return;
             }
             let as_iri = self

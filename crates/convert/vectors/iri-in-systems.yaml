@@ -1,0 +1,26 @@
+# iri-in-systems: A coding in one of the row's `systems`, written exactly, as its code's IRI. A
+# code in any other system, or in none, is refused at the code under the row's `outside`, and a
+# coding with a system and no code at its system under the row's `no-code`, where the row names
+# them.
+
+- name: a code in a listed system is its IRI
+  row: { path: "$.coding[*]", predicate: ex:code, rule: iri-in-systems, with: { systems: http://snomed.info/sct, outside: ex:outside, no-code: ex:noCode } }
+  given: { coding: [{ system: http://snomed.info/sct, code: "195967001" }] }
+  writes:
+    - version ex:code <http://snomed.info/id/195967001>
+
+- name: a code in another system is refused at the code
+  row: { path: "$.coding[*]", predicate: ex:code, rule: iri-in-systems, with: { systems: http://snomed.info/sct, outside: ex:outside, no-code: ex:noCode } }
+  given: { coding: [{ system: http://example.org/codes, code: abc }] }
+  findings:
+    - { at: /coding/0/code, gap: ex:outside, holding: '"abc"' }
+
+- name: a system with no code is refused at the system
+  row: { path: "$.coding[*]", predicate: ex:code, rule: iri-in-systems, with: { systems: http://snomed.info/sct, outside: ex:outside, no-code: ex:noCode } }
+  given: { coding: [{ system: http://snomed.info/sct }] }
+  findings:
+    - { at: /coding/0/system, gap: ex:noCode, holding: '"http://snomed.info/sct"' }
+
+- name: a row that names no gap refuses nothing
+  row: { path: "$.coding[*]", predicate: ex:code, rule: iri-in-systems, with: { systems: http://snomed.info/sct } }
+  given: { coding: [{ system: http://example.org/codes, code: abc }] }

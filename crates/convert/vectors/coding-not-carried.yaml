@@ -1,0 +1,14 @@
+# coding-not-carried: Nothing is written; a coding is reported at its code, holding it, else at
+# its system.
+
+- name: a coding with a code is reported at the code
+  row: { path: "$.route.coding[*]", rule: coding-not-carried, gap: ex:routeNotCarried }
+  given: { route: { coding: [{ system: urn:example:routes, code: IM }] } }
+  findings:
+    - { at: /route/coding/0/code, gap: ex:routeNotCarried, holding: '"IM"' }
+
+- name: a coding with a system alone is reported at the system
+  row: { path: "$.route.coding[*]", rule: coding-not-carried, gap: ex:routeNotCarried }
+  given: { route: { coding: [{ system: urn:example:routes }] } }
+  findings:
+    - { at: /route/coding/0/system, gap: ex:routeNotCarried, holding: '"urn:example:routes"' }

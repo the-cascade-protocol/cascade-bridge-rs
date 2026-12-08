@@ -1,0 +1,18 @@
+# amount-and-unit: A Quantity as text: its value, then a space and its unit where it has one. One
+# with no value writes nothing.
+
+- name: a value and a unit, the value as it was written
+  row: { path: $.dose, predicate: ex:dose, rule: amount-and-unit }
+  given: '{ "dose": { "value": 0.50, "unit": "mL" } }'
+  writes:
+    - version ex:dose "0.50 mL"
+
+- name: a value alone
+  row: { path: $.dose, predicate: ex:dose, rule: amount-and-unit }
+  given: { dose: { value: 2 } }
+  writes:
+    - version ex:dose "2"
+
+- name: a unit alone writes nothing
+  row: { path: $.dose, predicate: ex:dose, rule: amount-and-unit }
+  given: { dose: { unit: mL } }
