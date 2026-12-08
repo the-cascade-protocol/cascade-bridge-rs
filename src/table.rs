@@ -394,11 +394,21 @@ impl Table {
 }
 
 /// Adds to `found` each value at a path of member names joined by `/`, a list passed through
-/// to each of its items.
+/// to each of its items, or to the one at the place the path names next.
 fn along<'v>(from: &'v Value, names: &str, found: &mut Vec<&'v Value>) {
     if let Value::Array(items) = from {
-        for item in items {
-            along(item, names, found);
+        let (first, rest) = names.split_once('/').unwrap_or((names, ""));
+        match first.parse::<usize>() {
+            Ok(place) => {
+                if let Some(item) = items.get(place) {
+                    along(item, rest, found);
+                }
+            }
+            Err(_) => {
+                for item in items {
+                    along(item, names, found);
+                }
+            }
         }
         return;
     }

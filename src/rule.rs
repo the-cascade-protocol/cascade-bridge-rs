@@ -242,6 +242,9 @@ pub enum Reads<'a> {
     /// rule given it reads what it says with `Out::carried`.
     Whole,
     /// These of its members, each a path of member names joined by `/`, and everything in each.
+    /// A number in a path is a place in the list before it, from 0: `value/0/originalText` is
+    /// the first value's alone, for an adapter that asks which values a table's rows read. What
+    /// no row carries is worked out by names, whatever the place.
     Members(&'a [&'a str]),
     /// Nothing: the rule only reports the value. This is the one way a row carries nothing.
     Nothing,

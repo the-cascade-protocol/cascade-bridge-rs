@@ -138,6 +138,36 @@ fn a_table_says_each_value_its_rows_read_a_rule_that_reads_nothing_none() {
     assert_eq!(tables[0].read(&resource), [&serde_json::json!("A")]);
 }
 
+/// A rule that reads the first value's `text` alone of what its row gives it.
+struct FirstText;
+
+impl cascade_convert::Rule for FirstText {
+    fn reads(&self) -> cascade_convert::Reads<'_> {
+        cascade_convert::Reads::Members(&["value/0/text"])
+    }
+
+    fn apply<'t>(
+        &'t self,
+        _: &Value,
+        _: &str,
+        _: &cascade_convert::Ctx,
+        _: &mut cascade_convert::Out<'_, 't>,
+    ) {
+    }
+}
+
+fn first_text(_: &mut cascade_convert::Params) -> Result<Box<dyn cascade_convert::Rule>, String> {
+    Ok(Box::new(FirstText))
+}
+
+#[test]
+fn a_member_a_rule_reads_at_a_place_in_a_list_is_that_items_alone() {
+    let rule = |name: &str| (name == "first-text").then_some(first_text as cascade_convert::Make);
+    let tables = Table::load(&[thing("rule: first-text")], &PREFIXES, &rule).unwrap();
+    let resource = json!({ "value": [{ "text": "A" }, { "text": "B" }] });
+    assert_eq!(tables[0].read(&resource), [&json!("A")]);
+}
+
 #[test]
 fn a_source_of_a_file_may_have_only_the_tables_own_rows() {
     let table = "kind: Thing\nfrom: [{ type: thing, when: big }, { type: thing, when: small, alone: true }]\nrows: []\n";

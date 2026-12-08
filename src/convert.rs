@@ -281,7 +281,7 @@ impl Carried {
             Reads::Whole => self.whole(names),
             Reads::Members(members) => {
                 for member in members {
-                    self.whole(format!("{names}/{member}"));
+                    self.whole(member_names(&format!("{names}/{member}")));
                 }
             }
             Reads::Nothing => {}
