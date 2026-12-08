@@ -7,12 +7,11 @@ use cascade_convert::{
     accepts, convert_asking, Adapter, Asked, CodeSystems, Index, Record, Release, Source, Table,
 };
 use serde_json::Value;
-use std::collections::BTreeMap;
 
 const NAMESPACES: &Namespaces = &[("urn:example:list", "")];
 const ITEM: &str = "
 kind: Item
-from: { resourceType: item }
+from: { type: item }
 becomes: ex:Item
 rows:
   - { path: name/text(), predicate: ex:name, rule: text }
@@ -43,12 +42,7 @@ impl Adapter for Listed {
         document.get("list").is_some()
     }
 
-    fn records<'d>(
-        &self,
-        document: &'d Value,
-        _: &Source,
-        _: &mut BTreeMap<String, usize>,
-    ) -> (Vec<Record<'d>>, Index<'d>) {
+    fn records<'d>(&self, document: &'d Value, _: &Source) -> (Vec<Record<'d>>, Index<'d>) {
         let items = document["list"][0]["item"]
             .as_array()
             .map(Vec::as_slice)

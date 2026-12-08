@@ -1,9 +1,29 @@
-[workspace]
-members = ["crates/convert"]
-resolver = "2"
-
-[workspace.package]
+[package]
+name = "cascade-convert"
+description = "Converts a source document to Cascade triples by running an adapter's tables of rows: a path, a predicate and a named rule."
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/the-cascade-protocol/cascade-bridge-rs"
+
+[dependencies]
+base64 = "=0.22.1"
+oxrdf = "=0.3.4"
+oxsdatatypes = "=0.2.3"
+oxttl = "=0.2.4"
+regex = "=1.13.2"
+roxmltree = "=0.19.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "=1.0.151", features = ["arbitrary_precision", "preserve_order"] }
+serde-saphyr = "=3.0.0"
+serde_json_path = "=0.7.2"
+sha2 = "=0.11.0"
+urlencoding = "=2.1.3"
+# std's clock, and the browser's where std has none.
+web-time = "=1.1.0"
+uuid = { version = "=1.29.3", features = ["v8"] }
+
+# oxrdf can make random blank node names, which the converter never asks for; in a browser the
+# random source it would use has to be named for the build to go through.
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
+getrandom = { version = "=0.3.4", features = ["wasm_js"] }

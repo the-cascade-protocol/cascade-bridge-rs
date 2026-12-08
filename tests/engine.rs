@@ -4,11 +4,11 @@
 
 use cascade_convert::{
     accepts, convert, convert_asking, literal, ni_name, Adapter, Asked, CodeSystems, Ctx, Index,
-    Make, NotCarried, Object, Out, Params, Record, Release, Rule, Source, Subject, Supplied, Table,
+    Make, NotCarried, Object, Out, Params, Reads, Record, Release, Rule, Source, Subject, Supplied,
+    Table,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
 
 const PREFIXES: [(&str, &str); 1] = [("ex", "urn:example#")];
 const RDF_TYPE: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
@@ -34,19 +34,14 @@ impl Adapter for Small {
         document.get("items").is_some()
     }
 
-    fn records<'d>(
-        &self,
-        document: &'d Value,
-        _: &Source,
-        _: &mut BTreeMap<String, usize>,
-    ) -> (Vec<Record<'d>>, Index<'d>) {
+    fn records<'d>(&self, document: &'d Value, _: &Source) -> (Vec<Record<'d>>, Index<'d>) {
         let items = document["items"].as_array().unwrap();
         let records = items.iter().enumerate().filter_map(|(place, item)| {
             let kind = item["kind"].as_str()?;
             let table = self
                 .tables
                 .iter()
-                .position(|table| table.resource_type.as_deref() == Some(kind))?;
+                .position(|table| table.source_type.as_deref() == Some(kind))?;
             Some(Record {
                 table,
                 name: match item["named"].as_str() {
@@ -97,7 +92,7 @@ impl Adapter for Small {
 
 const THING: &str = "
 kind: Thing
-from: { resourceType: thing }
+from: { type: thing }
 becomes: ex:Thing
 rows:
   - { path: $.name, predicate: ex:name, rule: text }
@@ -114,7 +109,7 @@ rows:
 
 const REPORTED: &str = "
 kind: Reported
-from: { resourceType: reported }
+from: { type: reported }
 rows:
   - { path: $.name, rule: not-carried, gap: ex:notARecord }
 ";
@@ -482,18 +477,44 @@ impl Rule for Refuses {
     }
 }
 
+/// A rule of this file's own: it says it reads two of its value's members, and writes the first.
+struct NamesTwo {
+    predicate: String,
+}
+
+impl NamesTwo {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(NamesTwo {
+            predicate: row.predicate()?,
+        }))
+    }
+}
+
+impl Rule for NamesTwo {
+    fn reads(&self) -> Reads<'_> {
+        Reads::Members(&["text", "coding/display"])
+    }
+
+    fn apply<'t>(&'t self, value: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        if let Some(text) = value.get("text").and_then(literal) {
+            out.write(&self.predicate, text);
+        }
+    }
+}
+
 /// The shared rules, and this file's own.
 fn rules(name: &str) -> Option<Make> {
     match name {
         "own" => Some(Own::make as Make),
         "refuses" => Some(Refuses::make as Make),
+        "names-two" => Some(NamesTwo::make as Make),
         shared => cascade_convert::rules::shared(shared),
     }
 }
 
 const OWN: &str = "
 kind: Owned
-from: { resourceType: owned }
+from: { type: owned }
 becomes: ex:Owned
 rows:
   - { path: $.own, predicate: ex:own, rule: own }
@@ -593,10 +614,10 @@ fn a_kind_with_no_class_is_no_record_and_its_rows_only_report() {
 
 const LABELLED: &str = "
 kind: Labelled
-from: { resourceType: labelled }
+from: { type: labelled }
 becomes: ex:Labelled
 rows:
-  - { path: $.what, predicate: ex:label, rule: label }
+  - { path: $.what, predicate: ex:label, rule: names-two }
 ";
 
 /// The places of a document's items no row carries.
@@ -672,25 +693,10 @@ fn a_rule_that_names_what_it_reads_leaves_the_rest_of_its_value_not_carried() {
 }
 
 #[test]
-fn a_row_that_names_a_gap_and_no_predicate_carries_nothing_whatever_its_rule_reads() {
-    let refused = "
-kind: Refused
-from: { resourceType: refused }
-rows:
-  - { path: $.name, rule: refuses, gap: ex:refused }
-";
-    let adapter = Small::of(&[refused]);
-    assert_eq!(
-        not_carried(&adapter, json!([{ "kind": "refused", "name": "A" }])),
-        [("refused/name".to_owned(), 1, "/items/0/name".to_owned())]
-    );
-}
-
-#[test]
-fn a_rule_that_says_it_reads_nothing_carries_nothing_where_its_row_names_no_gap() {
+fn a_rule_that_says_it_reads_nothing_carries_nothing() {
     let reported = "
 kind: Reported
-from: { resourceType: reported }
+from: { type: reported }
 gaps: { not-carried: ex:fromTheTable }
 rows:
   - { path: $.name, rule: not-carried }
@@ -727,7 +733,7 @@ fn what_the_adapter_says_it_leaves_beside_the_records_is_not_carried_by_the_name
 fn what_tells_a_kind_is_carried_and_the_rest_beside_it_is_not() {
     let told = "
 kind: Told
-from: { resourceType: told }
+from: { type: told }
 becomes: ex:Told
 told_by: [shape/code]
 rows: []

@@ -57,8 +57,6 @@ pub struct Converted {
     pub records: usize,
     /// The places of the document no row carries, by place, where the caller asked.
     pub not_carried: Vec<NotCarried>,
-    /// Behaviour not built yet that the document called for, and how often.
-    pub not_built: BTreeMap<String, usize>,
     pub timings: Vec<(&'static str, Duration)>,
 }
 
@@ -256,7 +254,7 @@ impl Carried {
         for read in &table.told_by {
             self.whole(format!("/{read}"));
         }
-        let kind = table.resource_type.as_deref().unwrap_or(&table.kind);
+        let kind = table.source_type.as_deref().unwrap_or(&table.kind);
         let from = format!("{}{}", record.selector, record.step);
         self.left(
             record.resource,
@@ -384,7 +382,6 @@ fn run<'t>(
     ctx: &Ctx,
     statements: &mut Vec<Statement<'t>>,
     findings: &mut Vec<Finding>,
-    not_built: &mut BTreeMap<String, usize>,
     said_carried: &mut Vec<String>,
     mut carried: Option<&mut Carried>,
 ) {
@@ -392,16 +389,13 @@ fn run<'t>(
         let mut out = Out {
             statements: &mut *statements,
             findings: &mut *findings,
-            not_built: &mut *not_built,
             record: ctx.record,
             on: row.on,
             carried: &mut *said_carried,
         };
         row.read(ctx.record.resource, &mut |value, pointer| {
             if let Some(carried) = carried.as_deref_mut() {
-                if !row.reports_only {
-                    carried.read(pointer, row.rule.reads());
-                }
+                carried.read(pointer, row.rule.reads());
             }
             row.rule.apply(value, pointer, ctx, &mut out)
         });
@@ -545,8 +539,7 @@ pub fn convert_asking(
         name: &named,
         facts: &facts,
     };
-    let mut not_built = BTreeMap::new();
-    let (records, index) = adapter.records(&document, &source, &mut not_built);
+    let (records, index) = adapter.records(&document, &source);
     lap("find the records", &mut clock);
 
     let namespaces = adapter.xml();
@@ -591,7 +584,6 @@ pub fn convert_asking(
             &ctx,
             &mut statements,
             &mut findings,
-            &mut not_built,
             &mut said_carried,
             asked.not_carried.then_some(&mut carried),
         );
@@ -685,7 +677,6 @@ pub fn convert_asking(
         findings,
         not_carried,
         records: kept.len(),
-        not_built,
         timings,
     })
 }

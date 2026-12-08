@@ -38,8 +38,9 @@ struct TableFile {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct From {
-    #[serde(rename = "resourceType")]
-    resource_type: Option<String>,
+    /// What the source calls a thing of this kind.
+    #[serde(rename = "type")]
+    source_type: Option<String>,
     when: Option<String>,
 }
 
@@ -82,9 +83,9 @@ fn whole() -> Paths {
 pub struct Table {
     /// The kind of record its rows are for; `all` is every kind's.
     pub kind: String,
-    /// The `resourceType` a resource of this kind states.
-    pub resource_type: Option<String>,
-    /// Which resources of that type, where the adapter tells several kinds apart.
+    /// What the source calls a thing of this kind.
+    pub source_type: Option<String>,
+    /// Which things of that type, where the adapter tells several kinds apart.
     pub when: Option<String>,
     /// The class a record of this kind is. A kind with none is no record: its rows only report.
     pub class: Option<String>,
@@ -100,9 +101,6 @@ pub(crate) struct Row {
     /// Where the row reads: the first of these that reaches a value.
     paths: Vec<Path>,
     pub(crate) on: On,
-    /// Whether the row only reports what it reads: it names a gap and no predicate. Such a row
-    /// carries nothing, whatever its rule says it reads.
-    pub(crate) reports_only: bool,
     /// The row's rule, holding what the row gave it.
     pub(crate) rule: Box<dyn Rule>,
 }
@@ -217,7 +215,6 @@ impl RowFile {
         Ok(Row {
             paths,
             on: self.on,
-            reports_only: self.predicate.is_none() && self.gap.is_some(),
             rule: made,
         })
     }
@@ -245,7 +242,7 @@ impl Table {
             .map(|file| {
                 Ok(Table {
                     kind: file.kind.clone(),
-                    resource_type: file.from.resource_type.clone(),
+                    source_type: file.from.source_type.clone(),
                     when: file.from.when.clone(),
                     class: file.becomes.as_deref().map(|name| expand(name, prefixes)),
                     alone: file.alone,

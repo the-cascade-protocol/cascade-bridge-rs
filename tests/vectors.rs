@@ -15,12 +15,7 @@ fn each_shared_rule_passes_its_vectors() {
     let read = |name: &str| {
         std::fs::read_to_string(folder.join(name)).unwrap_or_else(|error| panic!("{name}: {error}"))
     };
-    let codes = CodeSystems::from_turtle(
-        &read("code-systems.ttl"),
-        "urn:example:systems",
-        "urn:example:reasons",
-    )
-    .unwrap();
+    let codes = CodeSystems::default();
     let mut failures = Vec::new();
     let mut files: Vec<String> = std::fs::read_dir(&folder)
         .unwrap()

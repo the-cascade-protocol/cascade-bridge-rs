@@ -3,7 +3,6 @@
 use cascade_convert::rules::shared;
 use cascade_convert::{convert, Adapter, CodeSystems, Index, Record, Release, Source, Table};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 
 const PREFIXES: [(&str, &str); 1] = [("ex", "urn:example#")];
 
@@ -118,12 +117,7 @@ impl Adapter for Small {
         true
     }
 
-    fn records<'d>(
-        &self,
-        document: &'d Value,
-        _: &Source,
-        _: &mut BTreeMap<String, usize>,
-    ) -> (Vec<Record<'d>>, Index<'d>) {
+    fn records<'d>(&self, document: &'d Value, _: &Source) -> (Vec<Record<'d>>, Index<'d>) {
         let table = self.0.iter().position(|table| table.kind != "all").unwrap();
         let record = Record {
             table,

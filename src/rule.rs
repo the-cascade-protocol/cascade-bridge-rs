@@ -3,7 +3,7 @@ use crate::table::{On, Table};
 use crate::term::Term;
 use serde_json::Value;
 use std::any::{Any, TypeId};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 /// One resource the adapter says is a record.
 pub struct Record<'d> {
@@ -37,38 +37,32 @@ pub struct Release {
     pub version: String,
 }
 
-/// A resource the document holds at its top level, a record or not.
+/// Something the document holds beside the records, a record or not, that a rule may ask for.
 pub struct Held<'d> {
+    /// Where it stands in the document, a JSON Pointer.
     pub selector: String,
-    pub resource_type: &'d str,
-    pub id: Option<&'d str>,
-    pub url: Option<&'d str>,
-    /// The resource itself, for a rule that reads one record from another.
-    pub resource: Option<&'d Value>,
+    /// What the adapter calls its kind.
+    pub kind: &'d str,
+    /// The thing itself, for a rule that reads one record from another.
+    pub value: Option<&'d Value>,
 }
 
 /// What a rule may ask of the whole document.
 #[derive(Default)]
 pub struct Index<'d> {
     held: Vec<Held<'d>>,
-    by_url: HashMap<&'d str, Vec<usize>>,
-    by_type_and_id: HashMap<(&'d str, &'d str), Vec<usize>>,
+    by_key: HashMap<String, Vec<usize>>,
     by_selector: HashMap<String, usize>,
     /// What the adapter worked out of the whole document for its own rules, one of each type.
     whole: HashMap<TypeId, Box<dyn Any + Send + Sync>>,
 }
 
 impl<'d> Index<'d> {
-    pub fn hold(&mut self, held: Held<'d>) {
+    /// Holds something under each key the adapter's rules ask for it by.
+    pub fn hold(&mut self, held: Held<'d>, keys: impl IntoIterator<Item = String>) {
         let place = self.held.len();
-        if let Some(url) = held.url {
-            self.by_url.entry(url).or_default().push(place);
-        }
-        if let Some(id) = held.id {
-            self.by_type_and_id
-                .entry((held.resource_type, id))
-                .or_default()
-                .push(place);
+        for key in keys {
+            self.by_key.entry(key).or_default().push(place);
         }
         self.by_selector.insert(held.selector.clone(), place);
         self.held.push(held);
@@ -81,6 +75,15 @@ impl<'d> Index<'d> {
             .map(|place| &self.held[*place])
     }
 
+    /// Everything held under a key.
+    pub fn under<'a>(&'a self, key: &str) -> impl Iterator<Item = &'a Held<'d>> + 'a {
+        self.by_key
+            .get(key)
+            .into_iter()
+            .flatten()
+            .map(|place| &self.held[*place])
+    }
+
     /// Keeps what the adapter worked out of the whole document, for its rules to ask: one
     /// value of each type.
     pub fn keep<T: Any + Send + Sync>(&mut self, whole: T) {
@@ -90,26 +93,6 @@ impl<'d> Index<'d> {
     /// What the adapter kept, where it is of this type.
     pub fn kept<T: Any>(&self) -> Option<&T> {
         self.whole.get(&TypeId::of::<T>())?.downcast_ref()
-    }
-
-    pub fn at_url<'a>(&'a self, url: &str) -> impl Iterator<Item = &'a Held<'d>> + 'a {
-        self.by_url
-            .get(url)
-            .into_iter()
-            .flatten()
-            .map(|place| &self.held[*place])
-    }
-
-    pub fn of_type_and_id<'a>(
-        &'a self,
-        resource_type: &'a str,
-        id: &'a str,
-    ) -> impl Iterator<Item = &'a Held<'d>> + 'a {
-        self.by_type_and_id
-            .get(&(resource_type, id))
-            .into_iter()
-            .flatten()
-            .map(|place| &self.held[*place])
     }
 }
 
@@ -171,7 +154,6 @@ pub struct Ctx<'a> {
 pub struct Out<'o, 't> {
     pub(crate) statements: &'o mut Vec<Statement<'t>>,
     pub(crate) findings: &'o mut Vec<Finding>,
-    pub(crate) not_built: &'o mut BTreeMap<String, usize>,
     pub(crate) record: &'o Record<'o>,
     pub(crate) on: On,
     /// Where the rule said it read, each a JSON Pointer from the record's resource.
@@ -223,11 +205,6 @@ impl<'t> Out<'_, 't> {
     pub fn carried(&mut self, pointer: &str) {
         self.carried.push(pointer.to_owned());
     }
-
-    /// Behaviour of today's adapter this converter does not have yet, counted so that a run says so.
-    pub fn not_built(&mut self, what: &str) {
-        *self.not_built.entry(what.to_owned()).or_default() += 1;
-    }
 }
 
 /// A row's rule: it holds what its row gave it, and reads one value at a time.
@@ -250,20 +227,14 @@ pub enum Reads<'a> {
     Whole,
     /// These of its members, each a path of member names joined by `/`, and everything in each.
     Members(&'a [&'a str]),
-    /// Nothing: the rule only reports the value.
+    /// Nothing: the rule only reports the value. This is the one way a row carries nothing.
     Nothing,
 }
 
 pub trait Adapter {
     fn accepts(&self, document: &Value) -> bool;
     /// Which resources of the document are records, and what a rule may ask of the whole of it.
-    /// A kind of resource the adapter does not read yet is counted in `not_built`.
-    fn records<'d>(
-        &self,
-        document: &'d Value,
-        source: &Source,
-        not_built: &mut BTreeMap<String, usize>,
-    ) -> (Vec<Record<'d>>, Index<'d>);
+    fn records<'d>(&self, document: &'d Value, source: &Source) -> (Vec<Record<'d>>, Index<'d>);
     /// For an adapter of an XML source: the namespaces of its names, and the prefix each is
     /// written with. None where the source is JSON.
     fn xml(&self) -> Option<&'static crate::xml::Namespaces> {
@@ -280,8 +251,7 @@ pub trait Adapter {
         &[]
     }
     /// The lists whose items a place nothing carries is called after, one by one: the name of
-    /// the list's member, and the member of an item whose text the place is called. FHIR's
-    /// `("extension", "url")` calls an extension nothing carries by its URL.
+    /// the list's member, and the member of an item whose text the place is called. `("extension", "url")` calls an extension nothing carries by its URL.
     fn called_by(&self) -> &[(&str, &str)] {
         &[]
     }

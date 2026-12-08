@@ -43,12 +43,12 @@ struct Vector {
 #[serde(deny_unknown_fields)]
 struct HeldFile {
     at: String,
-    #[serde(rename = "type")]
-    resource_type: String,
-    id: Option<String>,
-    url: Option<String>,
-    /// The resource held there, where the rule reads it.
-    resource: Option<Value>,
+    kind: String,
+    /// The keys a rule asks for it by.
+    #[serde(default)]
+    under: Vec<String>,
+    /// What is held there, where the rule reads it.
+    value: Option<Value>,
 }
 
 #[derive(Deserialize, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -114,13 +114,14 @@ pub fn run(
         };
         let mut index = Index::default();
         for held in &vector.held {
-            index.hold(Held {
-                selector: held.at.clone(),
-                resource_type: &held.resource_type,
-                id: held.id.as_deref(),
-                url: held.url.as_deref(),
-                resource: held.resource.as_ref(),
-            });
+            index.hold(
+                Held {
+                    selector: held.at.clone(),
+                    kind: &held.kind,
+                    value: held.value.as_ref(),
+                },
+                held.under.iter().cloned(),
+            );
         }
         let ctx = Ctx {
             record: &record,
@@ -128,12 +129,10 @@ pub fn run(
             codes,
             source: &source,
         };
-        let (mut statements, mut refused, mut not_built) =
-            (Vec::new(), Vec::new(), BTreeMap::new());
+        let (mut statements, mut refused) = (Vec::new(), Vec::new());
         let mut out = Out {
             statements: &mut statements,
             findings: &mut refused,
-            not_built: &mut not_built,
             record: &record,
             on: row.on,
             carried: &mut Vec::new(),
@@ -181,12 +180,6 @@ pub fn run(
         if found.iter().collect::<Vec<_>>() != expected {
             failures.push(format!(
                 "{}: refused {found:#?}, and the vector says {expected:#?}",
-                vector.name
-            ));
-        }
-        for what in not_built.keys() {
-            failures.push(format!(
-                "{}: asked for what is not built: {what}",
                 vector.name
             ));
         }
