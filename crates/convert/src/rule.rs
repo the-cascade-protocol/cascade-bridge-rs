@@ -274,6 +274,11 @@ pub trait Adapter {
     fn xml(&self) -> Option<&'static crate::xml::Namespaces> {
         None
     }
+    /// The names of the XML elements that keep the order of what they hold, as `xml` says: a
+    /// source's prose.
+    fn prose(&self) -> &[&str] {
+        &[]
+    }
     /// What the adapter itself reads of every record's resource, to find it and name it: paths
     /// of member names, as `Reads::Members` gives them.
     fn reads(&self) -> &[&str] {

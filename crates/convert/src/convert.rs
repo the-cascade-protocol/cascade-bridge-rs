@@ -111,9 +111,8 @@ fn name_and_parse(bytes: &[u8]) -> (String, serde_json::Result<Value>) {
 pub fn accepts(bytes: &[u8], adapter: &dyn Adapter) -> bool {
     match adapter.xml() {
         None => serde_json::from_slice(bytes).is_ok_and(|document| adapter.accepts(&document)),
-        Some(namespaces) => {
-            xml::parse(bytes, namespaces).is_ok_and(|document| adapter.accepts(&document))
-        }
+        Some(namespaces) => xml::parse(bytes, namespaces, adapter.prose())
+            .is_ok_and(|document| adapter.accepts(&document)),
     }
 }
 
@@ -350,7 +349,7 @@ pub fn convert_asking(
         }
         Some(namespaces) => (
             ni_name(bytes),
-            xml::parse(bytes, namespaces)
+            xml::parse(bytes, namespaces, adapter.prose())
                 .map_err(|error| format!("the document is not XML: {error}"))?,
         ),
     };

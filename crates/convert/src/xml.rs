@@ -6,6 +6,12 @@
 //! `#text`, as written. The tree's top holds the document element, in a list of one, under its
 //! name.
 //!
+//! The tree keeps no order between an element's text and its children of different names. An
+//! element the adapter names as prose, and each element inside one, holds that order too, as the
+//! member `#runs`: what the element holds, in document order, each run of text as written, white
+//! space alone included, and each child as its name and its place among the children of that
+//! name.
+//!
 //! A name is written as the adapter's namespaces say: bare in the namespace whose prefix is
 //! empty and where it has none, `prefix:name` in another the adapter lists, and `{uri}name` in
 //! one it does not.
@@ -26,8 +32,14 @@ fn named(uri: Option<&str>, local: &str, namespaces: &Namespaces) -> String {
     }
 }
 
-fn element(node: roxmltree::Node, namespaces: &Namespaces) -> Value {
+fn element(
+    node: roxmltree::Node,
+    namespaces: &Namespaces,
+    prose: &[&str],
+    in_prose: bool,
+) -> Value {
     let mut made = Map::new();
+    let mut runs = Vec::new();
     for attribute in node.attributes() {
         let name = named(attribute.namespace(), attribute.name(), namespaces);
         made.insert(format!("@{name}"), attribute.value().into());
@@ -37,13 +49,25 @@ fn element(node: roxmltree::Node, namespaces: &Namespaces) -> Value {
         if child.is_element() {
             let tag = child.tag_name();
             let name = named(tag.namespace(), tag.name(), namespaces);
-            let children = made.entry(name).or_insert_with(|| Value::Array(Vec::new()));
+            let child_in_prose = in_prose || prose.contains(&name.as_str());
+            let children = made
+                .entry(name.clone())
+                .or_insert_with(|| Value::Array(Vec::new()));
             if let Value::Array(children) = children {
-                children.push(element(child, namespaces));
+                if in_prose {
+                    runs.push(Value::Array(vec![name.into(), children.len().into()]));
+                }
+                children.push(element(child, namespaces, prose, child_in_prose));
             }
         } else if let Some(written) = child.text().filter(|_| child.is_text()) {
             text.push_str(written);
+            if in_prose {
+                runs.push(written.into());
+            }
         }
+    }
+    if !runs.is_empty() {
+        made.insert("#runs".to_owned(), Value::Array(runs));
     }
     if text.contains(|character: char| !character.is_whitespace()) {
         made.insert("#text".to_owned(), text.into());
@@ -51,8 +75,9 @@ fn element(node: roxmltree::Node, namespaces: &Namespaces) -> Value {
     Value::Object(made)
 }
 
-/// Reads an XML document. One with a document type declaration is refused.
-pub fn parse(bytes: &[u8], namespaces: &Namespaces) -> Result<Value, String> {
+/// Reads an XML document, `prose` the names of the elements that keep the order of what they
+/// hold. One with a document type declaration is refused.
+pub fn parse(bytes: &[u8], namespaces: &Namespaces, prose: &[&str]) -> Result<Value, String> {
     let text = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
     let document = roxmltree::Document::parse(text).map_err(|error| error.to_string())?;
     let root = document.root_element();
@@ -62,8 +87,83 @@ pub fn parse(bytes: &[u8], namespaces: &Namespaces) -> Result<Value, String> {
         namespaces,
     );
     let mut top = Map::new();
-    top.insert(name, Value::Array(vec![element(root, namespaces)]));
+    let in_prose = prose.contains(&name.as_str());
+    top.insert(
+        name,
+        Value::Array(vec![element(root, namespaces, prose, in_prose)]),
+    );
     Ok(Value::Object(top))
+}
+
+const SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
+
+/// All the text inside an element of prose, in document order, as lines: a new line at each
+/// start and end tag of an element `breaks` names, each line's runs of white space one space
+/// and its edges trimmed, and no line left empty. An element that keeps no order gives its own
+/// text as one line.
+pub fn lines(element: &Value, breaks: &[&str]) -> String {
+    fn walk(element: &Value, breaks: &[&str], text: &mut String, cuts: &mut Vec<usize>) {
+        let Some(Value::Array(runs)) = element.get("#runs") else {
+            text.push_str(element.get("#text").and_then(Value::as_str).unwrap_or(""));
+            return;
+        };
+        for run in runs {
+            match run {
+                Value::String(written) => text.push_str(written),
+                Value::Array(child) => {
+                    let name = child.first().and_then(Value::as_str).unwrap_or("");
+                    let place = child.get(1).and_then(Value::as_u64).unwrap_or(0) as usize;
+                    let Some(held) = element.get(name).and_then(|list| list.get(place)) else {
+                        continue;
+                    };
+                    let breaking = breaks.contains(&name);
+                    if breaking {
+                        cuts.push(text.len());
+                    }
+                    walk(held, breaks, text, cuts);
+                    if breaking {
+                        cuts.push(text.len());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let (mut text, mut cuts) = (String::new(), Vec::new());
+    walk(element, breaks, &mut text, &mut cuts);
+    cuts.push(text.len());
+    let mut lines = String::new();
+    let mut start = 0;
+    for end in cuts {
+        let mut words = text[start..end]
+            .split(SPACE)
+            .filter(|word| !word.is_empty());
+        if let Some(first) = words.next() {
+            if !lines.is_empty() {
+                lines.push('\n');
+            }
+            lines.push_str(first);
+            for word in words {
+                lines.push(' ');
+                lines.push_str(word);
+            }
+        }
+        start = end;
+    }
+    lines
+}
+
+/// The runs of text directly inside an element, in document order: of an element of prose,
+/// each run as written; of another, its text as one run.
+pub fn runs(element: &Value) -> Vec<&str> {
+    match element.get("#runs") {
+        Some(Value::Array(runs)) => runs.iter().filter_map(Value::as_str).collect(),
+        _ => element
+            .get("#text")
+            .and_then(Value::as_str)
+            .into_iter()
+            .collect(),
+    }
 }
 
 /// A name of the tree as an XPath name test: its local name and its namespace.
