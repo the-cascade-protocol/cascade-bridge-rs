@@ -300,6 +300,17 @@ pub trait Adapter {
         _found: &mut dyn FnMut(&str, &str),
     ) {
     }
+    /// The rules of the source's schema that the document breaks, each a finding named by its
+    /// rule at the place that breaks it. Called only where the caller asks for the check; an
+    /// adapter with no schema, or made without its schema's files, says so.
+    fn broken_schema_rules(
+        &self,
+        _bytes: &[u8],
+        _document: &Value,
+        _records: &[Record],
+    ) -> Result<Vec<Finding>, String> {
+        Err("the adapter checks no source schema".to_owned())
+    }
     /// The adapter's tables, one of the kind `all` for every record.
     fn tables(&self) -> &[Table];
     fn codes(&self) -> &CodeSystems;

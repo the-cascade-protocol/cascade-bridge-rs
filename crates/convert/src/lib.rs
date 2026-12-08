@@ -9,6 +9,7 @@ mod numbers;
 mod path;
 mod rule;
 pub mod rules;
+pub mod schema;
 mod table;
 pub mod term;
 pub mod vectors;

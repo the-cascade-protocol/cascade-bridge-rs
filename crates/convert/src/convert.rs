@@ -31,6 +31,9 @@ pub struct NotCarried {
 pub struct Asked {
     /// The places of the document no row carries.
     pub not_carried: bool,
+    /// The rules of the source's schema that the document breaks, as findings. Not asked for,
+    /// nothing of the schema is read or run.
+    pub source_schema: bool,
 }
 
 pub struct Converted {
@@ -534,6 +537,11 @@ pub fn convert_asking(
     }
     triples += described(adapter, &named, &import, &facts, &mut graph);
     lap("run the rows and name the versions", &mut clock);
+
+    if asked.source_schema {
+        findings.extend(adapter.broken_schema_rules(bytes, &document, &records)?);
+        lap("check against the source schema", &mut clock);
+    }
 
     if let Some(namespaces) = namespaces {
         // A finding's place is from its record's: XPath with no slash before its first step.

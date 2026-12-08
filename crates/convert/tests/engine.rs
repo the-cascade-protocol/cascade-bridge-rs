@@ -379,7 +379,10 @@ rows:
 /// The places of a document's items no row carries.
 fn not_carried(adapter: &Small, items: Value) -> Vec<(String, usize, String)> {
     let document = json!({ "items": items }).to_string();
-    let asked = Asked { not_carried: true };
+    let asked = Asked {
+        not_carried: true,
+        ..Asked::default()
+    };
     convert_asking(document.as_bytes(), adapter, None, asked)
         .unwrap()
         .not_carried
