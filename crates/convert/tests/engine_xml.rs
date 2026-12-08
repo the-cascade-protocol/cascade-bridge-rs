@@ -1,0 +1,182 @@
+//! What the converter does for an adapter of an XML source, shown on a small one: a document
+//! is `<list>` of `<item>` elements, each item a record.
+
+use cascade_convert::rules::shared;
+use cascade_convert::xml::Namespaces;
+use cascade_convert::{
+    accepts, convert_asking, Adapter, Asked, CodeSystems, Index, Record, Release, Source, Table,
+};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+const NAMESPACES: &Namespaces = &[("urn:example:list", "")];
+const ITEM: &str = "
+kind: Item
+from: { resourceType: item }
+becomes: ex:Item
+rows:
+  - { path: name/text(), predicate: ex:name, rule: text }
+  - { path: '@code', rule: not-carried, gap: ex:codeNotCarried }
+";
+const DOCUMENT: &str = r#"<list xmlns="urn:example:list">
+  <item code="c"><name>one</name><extra>x</extra></item>
+  <item><name>two</name></item>
+</list>"#;
+/// The first item and the second, as XPath from the document's top.
+const FIRST: &str = "/*[local-name()='list' and namespace-uri()='urn:example:list']/*[local-name()='item' and namespace-uri()='urn:example:list'][1]";
+const SECOND: &str = "/*[local-name()='list' and namespace-uri()='urn:example:list']/*[local-name()='item' and namespace-uri()='urn:example:list'][2]";
+
+struct Listed {
+    tables: Vec<Table>,
+    codes: CodeSystems,
+}
+
+fn adapter() -> Listed {
+    Listed {
+        tables: Table::load(&[ITEM.to_owned()], &[("ex", "urn:example#")], &shared).unwrap(),
+        codes: CodeSystems::default(),
+    }
+}
+
+impl Adapter for Listed {
+    fn accepts(&self, document: &Value) -> bool {
+        document.get("list").is_some()
+    }
+
+    fn records<'d>(
+        &self,
+        document: &'d Value,
+        _: &Source,
+        _: &mut BTreeMap<String, usize>,
+    ) -> (Vec<Record<'d>>, Index<'d>) {
+        let items = document["list"][0]["item"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let records = items.iter().enumerate().map(|(place, item)| Record {
+            table: 0,
+            name: format!("urn:example:record:{place}"),
+            selector: format!("/list/0/item/{place}"),
+            step: String::new(),
+            envelope: item,
+            resource: item,
+            place: format!("/list/0/item/{place}"),
+            address: None,
+        });
+        (records.collect(), Index::default())
+    }
+
+    fn xml(&self) -> Option<&'static Namespaces> {
+        Some(NAMESPACES)
+    }
+
+    fn tables(&self) -> &[Table] {
+        &self.tables
+    }
+
+    fn codes(&self) -> &CodeSystems {
+        &self.codes
+    }
+
+    fn release(&self) -> Release {
+        Release {
+            label: "listed".to_owned(),
+            version: "1".to_owned(),
+        }
+    }
+}
+
+fn converted(asked: Asked) -> cascade_convert::Converted {
+    convert_asking(DOCUMENT.as_bytes(), &adapter(), None, asked).unwrap()
+}
+
+#[test]
+fn a_document_is_accepted_where_it_is_xml_of_the_adapters_format() {
+    let adapter = adapter();
+    assert!(accepts(DOCUMENT.as_bytes(), &adapter));
+    assert!(!accepts(b"<other/>", &adapter));
+    assert!(!accepts(b"<list", &adapter));
+}
+
+#[test]
+fn a_document_that_is_not_xml_is_refused_as_that() {
+    let refused = convert_asking(b"<list", &adapter(), None, Asked::default());
+    assert!(refused.is_err_and(|why| why.starts_with("the document is not XML: ")));
+}
+
+#[test]
+fn a_row_reads_by_a_path_written_with_slashes() {
+    let graph = converted(Asked::default()).graph;
+    let mut names: Vec<&str> = graph
+        .lines()
+        .filter_map(|line| line.split_once(" <urn:example#name> "))
+        .map(|(_, name)| name)
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["\"one\" .", "\"two\" ."]);
+}
+
+#[test]
+fn a_record_is_selected_in_the_document_by_xpath() {
+    let graph = converted(Asked::default()).graph;
+    let selected: Vec<&str> = graph
+        .lines()
+        .filter_map(|line| line.split_once(" <http://www.w3.org/1999/02/22-rdf-syntax-ns#value> "))
+        .map(|(_, place)| place)
+        .collect();
+    assert_eq!(
+        selected,
+        [format!("\"{FIRST}\" ."), format!("\"{SECOND}\" .")]
+    );
+    assert_eq!(
+        graph
+            .matches("<http://www.w3.org/ns/oa#XPathSelector>")
+            .count(),
+        2
+    );
+    assert!(!graph.contains("rfc6901"));
+}
+
+#[test]
+fn the_triples_counted_are_the_lines_written() {
+    let converted = converted(Asked::default());
+    assert_eq!(converted.triples, converted.graph.lines().count());
+}
+
+#[test]
+fn a_finding_is_at_its_record_by_xpath_and_from_there_by_xpath_with_no_slash_first() {
+    let findings: Vec<(String, String, String)> = converted(Asked::default())
+        .findings
+        .into_iter()
+        .map(|finding| (finding.gap, finding.record, finding.at))
+        .collect();
+    assert_eq!(
+        findings,
+        [(
+            "urn:example#codeNotCarried".to_owned(),
+            FIRST.to_owned(),
+            "@code".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn a_place_no_row_carries_is_addressed_by_xpath() {
+    let asked = Asked {
+        not_carried: true,
+        ..Asked::default()
+    };
+    let left: Vec<(String, usize, String)> = converted(asked)
+        .not_carried
+        .into_iter()
+        .map(|left| (left.place, left.count, left.first))
+        .collect();
+    let extra = "*[local-name()='extra' and namespace-uri()='urn:example:list'][1]";
+    assert_eq!(
+        left,
+        [
+            ("item/@code".to_owned(), 1, format!("{FIRST}/@code")),
+            ("item/extra".to_owned(), 1, format!("{FIRST}/{extra}")),
+        ]
+    );
+}

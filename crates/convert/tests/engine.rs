@@ -2,12 +2,12 @@
 //! `{ "items": [...] }`, each item a record of the kind its `kind` names, standing at
 //! `/items/<place>` and named `urn:example:record:<place>`, or by its `named` where it has one.
 
-use cascade_convert::rules::shared;
 use cascade_convert::{
-    convert, convert_asking, ni_name, Adapter, Asked, CodeSystems, Index, NotCarried, Record,
-    Release, Source, Supplied, Table,
+    accepts, convert, convert_asking, literal, ni_name, Adapter, Asked, CodeSystems, Ctx, Index,
+    Make, NotCarried, Object, Out, Params, Record, Release, Rule, Source, Subject, Supplied, Table,
 };
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 const PREFIXES: [(&str, &str); 1] = [("ex", "urn:example#")];
@@ -23,7 +23,7 @@ impl Small {
     fn of(tables: &[&str]) -> Small {
         let files: Vec<String> = tables.iter().map(|table| (*table).to_owned()).collect();
         Small {
-            tables: Table::load(&files, &PREFIXES, &shared).unwrap(),
+            tables: Table::load(&files, &PREFIXES, &rules).unwrap(),
             codes: CodeSystems::default(),
         }
     }
@@ -70,6 +70,13 @@ impl Adapter for Small {
 
     fn called_by(&self) -> &[(&str, &str)] {
         &[("extra", "url")]
+    }
+
+    fn left_beside_records(&self, document: &Value, _: &Index, found: &mut dyn FnMut(&str, &str)) {
+        let members = document.as_object().into_iter().flatten();
+        for (name, _) in members.filter(|(name, _)| *name != "items") {
+            found(name, &format!("/{name}"));
+        }
     }
 
     fn tables(&self) -> &[Table] {
@@ -299,15 +306,228 @@ bridge:thisImport rdfs:label \"an export\" .
     ));
 }
 
+/// A blank node the converter names: `_:` and the first 16 octets of the SHA-256 of its parts
+/// joined by `|`, as a number in hexadecimal.
+fn blank(parts: &[&str]) -> String {
+    let mut first = [0; 16];
+    first.copy_from_slice(&Sha256::digest(parts.join("|").as_bytes())[..16]);
+    format!("_:{:x}", u128::from_be_bytes(first))
+}
+
 #[test]
-fn a_document_is_written_alike_byte_for_byte_every_time() {
+fn a_blank_node_is_named_by_what_it_stands_for_alike_in_every_run() {
+    let adapter = Small::of(&[THING]);
+    let document = json!({ "items": [{ "kind": "thing" }] }).to_string();
+    let graph = convert(document.as_bytes(), &adapter, None).unwrap().graph;
+    let named = ni_name(document.as_bytes());
+    let version = version_of(&[
+        "<urn:cascade:this-version> <http://www.w3.org/ns/prov#specializationOf> <urn:example:record:0> .",
+    ]);
+    let import = blank(&[&named, "import"]);
+    let arrival = blank(&[&named, "arrival", &version, "/items/0"]);
+    let selector = blank(&[&named, "selector", &version, "/items/0"]);
+    for line in [
+        format!("{arrival} <http://www.w3.org/ns/prov#wasGeneratedBy> {import} ."),
+        format!("{arrival} <http://www.w3.org/ns/oa#hasSelector> {selector} ."),
+        format!("{import} <http://www.w3.org/ns/prov#used> <{named}> ."),
+    ] {
+        assert!(graph.lines().any(|written| written == line), "{line}");
+    }
+}
+
+#[test]
+fn the_triples_counted_are_the_lines_written() {
     let adapter = Small::of(&[THING]);
     let document =
         json!({ "items": [{ "kind": "thing", "name": "n" }, { "kind": "thing" }] }).to_string();
-    let once = convert(document.as_bytes(), &adapter, None).unwrap().graph;
-    let again = convert(document.as_bytes(), &adapter, None).unwrap().graph;
-    assert_eq!(once, again);
-    assert!(once.contains("_:"));
+    let converted = convert(document.as_bytes(), &adapter, None).unwrap();
+    assert_eq!(converted.triples, converted.graph.lines().count());
+    assert_eq!(converted.records, 2);
+}
+
+#[test]
+fn a_document_is_accepted_where_it_is_json_of_the_adapters_format() {
+    let adapter = Small::of(&[THING]);
+    assert!(accepts(br#"{ "items": [] }"#, &adapter));
+    assert!(!accepts(br#"{ "other": [] }"#, &adapter));
+    assert!(!accepts(b"items", &adapter));
+}
+
+#[test]
+fn an_adapter_with_no_source_schema_refuses_the_check_of_one() {
+    let adapter = Small::of(&[THING]);
+    let asked = Asked {
+        source_schema: true,
+        ..Asked::default()
+    };
+    let refused = convert_asking(br#"{ "items": [] }"#, &adapter, None, asked);
+    assert_eq!(
+        refused.err().as_deref(),
+        Some("the adapter checks no source schema")
+    );
+}
+
+#[test]
+fn a_blank_node_of_the_callers_facts_is_named_by_the_document_and_its_place_among_them() {
+    let adapter = Small::of(&[THING]);
+    let facts = "
+@prefix bridge: <https://ns.cascadeprotocol.org/bridge/v1-draft#> .
+@prefix ex: <urn:example#> .
+bridge:thisDocument ex:by [ ex:name \"A\" ] .
+";
+    let document = json!({ "items": [] }).to_string();
+    let supplied = Supplied {
+        iri: "urn:example:facts",
+        turtle: facts,
+    };
+    let converted = convert(document.as_bytes(), &adapter, Some(supplied)).unwrap();
+    let named = ni_name(document.as_bytes());
+    let by = blank(&[&named, "supplied", "0"]);
+    for line in [
+        format!("<{named}> <urn:example#by> {by} ."),
+        format!("{by} <urn:example#name> \"A\" ."),
+    ] {
+        assert!(
+            converted.graph.lines().any(|written| written == line),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn an_address_that_is_no_iri_is_not_written_and_is_a_finding_at_its_record() {
+    let adapter = Small::of(&[THING]);
+    let document =
+        json!({ "items": [{ "kind": "thing", "served": "https://example.org/a thing" }] })
+            .to_string();
+    let converted = convert(document.as_bytes(), &adapter, None).unwrap();
+    assert!(!converted.graph.contains("#sourceUrl>"));
+    let found: Vec<(String, String, String)> = converted
+        .findings
+        .into_iter()
+        .map(|finding| {
+            let value = finding.value.expect("the address").to_string();
+            (finding.gap, finding.record, value)
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [(
+            "https://ns.cascadeprotocol.org/bridge/v1-draft#carriedWithLoss".to_owned(),
+            "/items/0".to_owned(),
+            "\"https://example.org/a thing\"".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn a_record_named_by_what_is_no_iri_is_refused_at_its_place() {
+    let adapter = Small::of(&[THING]);
+    let document = json!({ "items": [{ "kind": "thing", "named": "a b" }] }).to_string();
+    let refused = convert(document.as_bytes(), &adapter, None).err();
+    assert_eq!(
+        refused.as_deref(),
+        Some("the adapter names the record at /items/0 by what is no IRI")
+    );
+}
+
+/// A rule of this file's own: it writes the value about the document and about a node with no
+/// name, and says it read the record's `beside`.
+struct Own {
+    predicate: String,
+}
+
+impl Own {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(Own {
+            predicate: row.predicate()?,
+        }))
+    }
+}
+
+impl Rule for Own {
+    fn apply<'t>(&'t self, value: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        let Some(written) = literal(value) else {
+            return;
+        };
+        out.write_on(Subject::Document, &self.predicate, written.clone());
+        out.write_on(
+            Subject::Version,
+            &self.predicate,
+            Object::Unnamed("part".to_owned()),
+        );
+        out.write_on(
+            Subject::Unnamed("part".to_owned()),
+            &self.predicate,
+            written,
+        );
+        out.carried("/beside");
+    }
+}
+
+/// A rule of this file's own: it refuses every value, and does not say what it reads.
+struct Refuses {
+    gap: String,
+}
+
+impl Refuses {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(Refuses { gap: row.gap()? }))
+    }
+}
+
+impl Rule for Refuses {
+    fn apply<'t>(&'t self, value: &Value, pointer: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        out.refuse(&self.gap, pointer, literal(value));
+    }
+}
+
+/// The shared rules, and this file's own.
+fn rules(name: &str) -> Option<Make> {
+    match name {
+        "own" => Some(Own::make as Make),
+        "refuses" => Some(Refuses::make as Make),
+        shared => cascade_convert::rules::shared(shared),
+    }
+}
+
+const OWN: &str = "
+kind: Owned
+from: { resourceType: owned }
+becomes: ex:Owned
+rows:
+  - { path: $.own, predicate: ex:own, rule: own }
+";
+
+#[test]
+fn a_rule_writes_about_the_document_and_about_a_node_named_by_the_records_place_and_a_label() {
+    let adapter = Small::of(&[OWN]);
+    let document = json!({ "items": [{ "kind": "owned", "own": "v" }] }).to_string();
+    let graph = convert(document.as_bytes(), &adapter, None).unwrap().graph;
+    let named = ni_name(document.as_bytes());
+    let part = blank(&[&named, "node", "/items/0", "part"]);
+    let own = format!("<urn:cascade:this-version> <urn:example#own> {part} .");
+    let version = version_of(&[
+        "<urn:cascade:this-version> <http://www.w3.org/ns/prov#specializationOf> <urn:example:record:0> .",
+        own.as_str(),
+    ]);
+    for line in [
+        format!("<{named}> <urn:example#own> \"v\" ."),
+        format!("<{version}> <urn:example#own> {part} ."),
+        format!("{part} <urn:example#own> \"v\" ."),
+    ] {
+        assert!(graph.lines().any(|written| written == line), "{line}");
+    }
+}
+
+#[test]
+fn what_a_rule_says_it_read_beside_its_value_is_carried() {
+    let adapter = Small::of(&[OWN]);
+    let items = json!([{ "kind": "owned", "own": "v", "beside": "b", "other": "o" }]);
+    assert_eq!(
+        not_carried(&adapter, items),
+        [("owned/other".to_owned(), 1, "/items/0/other".to_owned())]
+    );
 }
 
 #[test]
@@ -452,11 +672,54 @@ fn a_rule_that_names_what_it_reads_leaves_the_rest_of_its_value_not_carried() {
 }
 
 #[test]
-fn a_row_that_names_a_gap_and_no_predicate_carries_nothing() {
-    let adapter = Small::of(&[REPORTED]);
+fn a_row_that_names_a_gap_and_no_predicate_carries_nothing_whatever_its_rule_reads() {
+    let refused = "
+kind: Refused
+from: { resourceType: refused }
+rows:
+  - { path: $.name, rule: refuses, gap: ex:refused }
+";
+    let adapter = Small::of(&[refused]);
+    assert_eq!(
+        not_carried(&adapter, json!([{ "kind": "refused", "name": "A" }])),
+        [("refused/name".to_owned(), 1, "/items/0/name".to_owned())]
+    );
+}
+
+#[test]
+fn a_rule_that_says_it_reads_nothing_carries_nothing_where_its_row_names_no_gap() {
+    let reported = "
+kind: Reported
+from: { resourceType: reported }
+gaps: { not-carried: ex:fromTheTable }
+rows:
+  - { path: $.name, rule: not-carried }
+";
+    let adapter = Small::of(&[reported]);
     assert_eq!(
         not_carried(&adapter, json!([{ "kind": "reported", "name": "A" }])),
         [("reported/name".to_owned(), 1, "/items/0/name".to_owned())]
+    );
+}
+
+#[test]
+fn what_the_adapter_says_it_leaves_beside_the_records_is_not_carried_by_the_name_it_gives() {
+    let adapter = Small::of(&[THING]);
+    let document = json!({ "items": [], "meta": { "tag": 1 } }).to_string();
+    let asked = Asked {
+        not_carried: true,
+        ..Asked::default()
+    };
+    let left = convert_asking(document.as_bytes(), &adapter, None, asked)
+        .unwrap()
+        .not_carried;
+    assert_eq!(
+        left,
+        [NotCarried {
+            place: "meta".to_owned(),
+            count: 1,
+            first: "/meta".to_owned()
+        }]
     );
 }
 

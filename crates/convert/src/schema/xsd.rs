@@ -400,6 +400,21 @@ mod tests {
     }
 
     #[test]
+    fn the_schema_of_the_xml_namespace_is_the_librarys_where_the_files_have_none() {
+        let note = r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="urn:example:list"
+              targetNamespace="urn:example:list" elementFormDefault="qualified">
+            <xs:import namespace="http://www.w3.org/XML/1998/namespace" schemaLocation="xml.xsd"/>
+            <xs:element name="note">
+              <xs:complexType><xs:attribute ref="xml:lang"/></xs:complexType>
+            </xs:element>
+          </xs:schema>"#;
+        let files = BTreeMap::from([("note.xsd".to_owned(), note.to_owned())]);
+        let schema = Xsd::read(&files, "note.xsd").expect("a schema");
+        let document = br#"<note xmlns="urn:example:list" xml:lang="en"/>"#;
+        assert_eq!(schema.broken(document, NAMESPACES).expect("a check"), []);
+    }
+
+    #[test]
     fn a_file_the_schema_names_that_is_not_among_its_files_is_refused() {
         let alone = BTreeMap::from([(
             "list.xsd".to_owned(),
