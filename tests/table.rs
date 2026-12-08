@@ -108,6 +108,32 @@ fn a_member_of_from_the_format_does_not_have_is_refused() {
         .contains("resourcetype"));
 }
 
+#[test]
+fn a_file_that_names_several_sources_is_one_table_of_its_rows_for_each() {
+    let table = "kind: Thing\nfrom: [{ type: thing, when: big }, { type: thing, when: small, at: things }]\nkey: [name]\nrows:\n  - { path: $.name, predicate: ex:name, rule: text }\n";
+    let tables = loaded(&[table]).unwrap();
+    let said: Vec<_> = tables
+        .iter()
+        .map(|table| (table.when.as_deref(), table.at.as_deref(), &table.key))
+        .collect();
+    let key = vec!["name".to_owned()];
+    assert_eq!(
+        said,
+        [
+            (Some("big"), None, &key),
+            (Some("small"), Some("things"), &key)
+        ]
+    );
+}
+
+#[test]
+fn a_table_says_each_value_its_rows_read_a_rule_that_reads_nothing_none() {
+    let table = thing("path: $.name, predicate: ex:name, rule: text }\n  - { path: $.code, rule: not-carried, gap: ex:gap");
+    let tables = loaded(&[&table]).unwrap();
+    let resource = serde_json::json!({ "name": "A", "code": "B", "other": "C" });
+    assert_eq!(tables[0].read(&resource), [&serde_json::json!("A")]);
+}
+
 struct Small(Vec<Table>, CodeSystems);
 
 impl Adapter for Small {
@@ -187,4 +213,59 @@ fn a_kind_that_is_alone_has_none_of_the_rows_every_kind_has() {
     let thing = "kind: Thing\nbecomes: ex:Thing\nrows: []\n";
     assert_eq!(ids(thing), 1);
     assert_eq!(ids(&format!("{thing}alone: true\n")), 0);
+}
+
+/// A rule that reports two things by names of its own, `short` and `long`.
+struct ReportsTwo;
+
+impl cascade_convert::Rule for ReportsTwo {
+    fn apply<'t>(
+        &'t self,
+        _: &Value,
+        _: &str,
+        _: &cascade_convert::Ctx,
+        _: &mut cascade_convert::Out<'_, 't>,
+    ) {
+    }
+}
+
+fn reports_two(name: &str) -> Option<cascade_convert::Make> {
+    (name == "reports-two").then_some(|row: &mut cascade_convert::Params| {
+        row.gap_named("short")?;
+        row.gap_named("long")?;
+        Ok(Box::new(ReportsTwo) as Box<dyn cascade_convert::Rule>)
+    })
+}
+
+/// Whether tables load with the rule that reports two things, or why not.
+fn loaded_reporting(tables: &[&str]) -> Result<(), String> {
+    let files: Vec<String> = tables.iter().map(|table| (*table).to_owned()).collect();
+    Table::load(&files, &PREFIXES, &reports_two).map(|_| ())
+}
+
+#[test]
+fn a_gap_a_rule_reports_by_name_is_the_rows_else_the_tables() {
+    let row = thing("rule: reports-two, gaps: { short: ex:short, long: ex:long }");
+    assert_eq!(loaded_reporting(&[&row]), Ok(()));
+    let shared = "kind: all\ngaps: { long: ex:long }\nrows: []\n";
+    let row = thing("rule: reports-two, gaps: { short: ex:short }");
+    assert_eq!(loaded_reporting(&[&row, shared]), Ok(()));
+}
+
+#[test]
+fn a_gap_a_rule_reports_by_name_that_nothing_names_is_refused() {
+    let row = thing("rule: reports-two, gaps: { short: ex:short }");
+    assert_eq!(
+        loaded_reporting(&[&row]),
+        Err("Thing, the row at `$`: the rule reports-two can report `long`, and neither the row nor the tables name its gap".to_owned())
+    );
+}
+
+#[test]
+fn a_named_gap_the_rule_does_not_report_is_refused() {
+    let row = thing("rule: reports-two, gaps: { short: ex:a, long: ex:b, wide: ex:c }");
+    assert_eq!(
+        loaded_reporting(&[&row]),
+        Err("Thing, the row at `$`: the rule reports-two reports no `wide`, and the row names its gap".to_owned())
+    );
 }

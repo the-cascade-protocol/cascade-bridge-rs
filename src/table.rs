@@ -1,5 +1,5 @@
 use crate::path::Path;
-use crate::rule::Rule;
+use crate::rule::{Reads, Rule};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -18,9 +18,15 @@ pub(crate) enum On {
 #[serde(deny_unknown_fields)]
 struct TableFile {
     kind: String,
+    /// Which things of the source are of this kind. A file that names several has one table
+    /// of its rows for each.
     #[serde(default)]
-    from: From,
+    from: Froms,
     becomes: Option<String>,
+    /// For a record the source gives no id: the paths of what tells it from another of its
+    /// kind. The adapter reads them.
+    #[serde(default)]
+    key: Vec<String>,
     /// What the adapter reads of a resource to tell that it is of this kind: paths of member
     /// names.
     #[serde(default)]
@@ -28,10 +34,33 @@ struct TableFile {
     /// A kind of record that has only its own rows, none of those every kind has.
     #[serde(default)]
     alone: bool,
-    /// The gap a rule's refusals are reported under where a row names none, by the rule's name.
+    /// The gap a rule's refusals are reported under where a row names none, by the rule's name;
+    /// and the gap of each thing a rule reports by a name of its own, by that name.
     #[serde(default)]
     gaps: BTreeMap<String, String>,
     rows: Vec<RowFile>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum Froms {
+    One(From),
+    Several(Vec<From>),
+}
+
+impl Default for Froms {
+    fn default() -> Self {
+        Froms::One(From::default())
+    }
+}
+
+impl Froms {
+    fn each(&self) -> &[From] {
+        match self {
+            Froms::One(from) => std::slice::from_ref(from),
+            Froms::Several(froms) => froms,
+        }
+    }
 }
 
 /// Which resources are of a table's kind.
@@ -42,6 +71,8 @@ struct From {
     #[serde(rename = "type")]
     source_type: Option<String>,
     when: Option<String>,
+    /// Where in a document things of this kind stand: a path the adapter reads.
+    at: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -56,6 +87,9 @@ pub(crate) struct RowFile {
     #[serde(default)]
     with: BTreeMap<String, String>,
     gap: Option<String>,
+    /// The gap of each thing the rule reports by a name of its own, by that name.
+    #[serde(default)]
+    gaps: BTreeMap<String, String>,
     #[serde(default)]
     on: On,
 }
@@ -87,6 +121,11 @@ pub struct Table {
     pub source_type: Option<String>,
     /// Which things of that type, where the adapter tells several kinds apart.
     pub when: Option<String>,
+    /// Where in a document things of this kind stand: a path the adapter reads.
+    pub at: Option<String>,
+    /// For a record the source gives no id: the paths of what tells it from another of its
+    /// kind. The adapter reads them.
+    pub key: Vec<String>,
     /// The class a record of this kind is. A kind with none is no record: its rows only report.
     pub class: Option<String>,
     /// Whether the kind has only its own rows, none of those every kind has.
@@ -114,6 +153,9 @@ pub struct Params<'a> {
     rule: &'a str,
     predicate: Option<String>,
     gap: Option<String>,
+    /// The gaps the row names by a name, and those every table of the adapter does.
+    named: BTreeMap<String, String>,
+    shared: &'a BTreeMap<&'a str, &'a str>,
     with: BTreeMap<String, String>,
     prefixes: &'a [(&'a str, &'a str)],
 }
@@ -135,6 +177,22 @@ impl Params<'_> {
                 self.rule
             )
         })
+    }
+
+    /// The gap of something the rule reports by a name of its own: the one the row's `gaps`
+    /// gives that name, else the one the tables' `gaps` give it.
+    pub fn gap_named(&mut self, name: &str) -> Result<String, String> {
+        let gap = self
+            .named
+            .remove(name)
+            .or_else(|| self.shared.get(name).map(|gap| (*gap).to_owned()))
+            .ok_or_else(|| {
+                format!(
+                    "the rule {} can report `{name}`, and neither the row nor the tables name its gap",
+                    self.rule
+                )
+            })?;
+        Ok(expand(&gap, self.prefixes))
     }
 
     pub fn text(&mut self, name: &str) -> Result<String, String> {
@@ -186,6 +244,8 @@ impl RowFile {
             rule: &self.rule,
             predicate: self.predicate.as_deref().map(|name| expand(name, prefixes)),
             gap: gap.map(|name| expand(name, prefixes)),
+            named: self.gaps.clone(),
+            shared: gaps,
             with: self.with.clone(),
             prefixes,
         };
@@ -199,6 +259,12 @@ impl RowFile {
         if params.gap.is_some() && self.gap.is_some() {
             return Err(refused(format!(
                 "the rule {} refuses nothing, and the row names a gap",
+                self.rule
+            )));
+        }
+        if let Some(name) = params.named.keys().next() {
+            return Err(refused(format!(
+                "the rule {} reports no `{name}`, and the row names its gap",
                 self.rule
             )));
         }
@@ -239,11 +305,14 @@ impl Table {
             .collect();
         files
             .iter()
-            .map(|file| {
+            .flat_map(|file| file.from.each().iter().map(move |from| (file, from)))
+            .map(|(file, from)| {
                 Ok(Table {
                     kind: file.kind.clone(),
-                    source_type: file.from.source_type.clone(),
-                    when: file.from.when.clone(),
+                    source_type: from.source_type.clone(),
+                    when: from.when.clone(),
+                    at: from.at.clone(),
+                    key: file.key.clone(),
                     class: file.becomes.as_deref().map(|name| expand(name, prefixes)),
                     alone: file.alone,
                     told_by: file.told_by.clone(),
@@ -255,6 +324,47 @@ impl Table {
                 })
             })
             .collect()
+    }
+}
+
+impl Table {
+    /// Each value of a resource that a row of the table reads: what its path reaches, or of
+    /// that the members its rule says it reads. An adapter asks this where what it does with
+    /// a part of a document depends on whether a rule reads it.
+    pub fn read<'v>(&self, resource: &'v Value) -> Vec<&'v Value> {
+        let mut read = Vec::new();
+        for row in &self.rows {
+            let reads = row.rule.reads();
+            row.read(resource, &mut |value, _| match reads {
+                Reads::Whole => read.push(value),
+                Reads::Members(members) => {
+                    for names in members {
+                        along(value, names, &mut read);
+                    }
+                }
+                Reads::Nothing => {}
+            });
+        }
+        read
+    }
+}
+
+/// Adds to `found` each value at a path of member names joined by `/`, a list passed through
+/// to each of its items.
+fn along<'v>(from: &'v Value, names: &str, found: &mut Vec<&'v Value>) {
+    if let Value::Array(items) = from {
+        for item in items {
+            along(item, names, found);
+        }
+        return;
+    }
+    if names.is_empty() {
+        found.push(from);
+        return;
+    }
+    let (name, rest) = names.split_once('/').unwrap_or((names, ""));
+    if let Some(held) = from.get(name) {
+        along(held, rest, found);
     }
 }
 
