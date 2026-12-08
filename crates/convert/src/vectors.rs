@@ -84,9 +84,8 @@ pub fn run(
     let mut failures = Vec::new();
     for vector in &vectors {
         let given = match &vector.given {
-            Value::String(json) => {
-                serde_json::from_str(json).map_err(|error| format!("{}: {error}", vector.name))?
-            }
+            Value::String(json) => crate::numbers::parse(json.as_bytes())
+                .map_err(|error| format!("{}: {error}", vector.name))?,
             given => given.clone(),
         };
         let row = vector

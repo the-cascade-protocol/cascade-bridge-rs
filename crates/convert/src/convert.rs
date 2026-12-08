@@ -1,5 +1,6 @@
 use crate::facts::{stable, Facts, Supplied};
 use crate::naming::ni_name;
+use crate::numbers;
 use crate::rule::{Adapter, Ctx, Finding, Object, Out, Source, Statement, Subject};
 use crate::term;
 use serde_json::Value;
@@ -58,15 +59,19 @@ impl Statement<'_> {
 #[cfg(not(target_family = "wasm"))]
 fn name_and_parse(bytes: &[u8]) -> (String, serde_json::Result<Value>) {
     std::thread::scope(|scope| {
-        let named = scope.spawn(|| ni_name(bytes));
-        let document = serde_json::from_slice(bytes);
-        (named.join().expect("hashing does not panic"), document)
+        let beside = scope.spawn(|| (ni_name(bytes), numbers::exponents(bytes)));
+        let mut document = serde_json::from_slice(bytes);
+        let (named, written) = beside.join().expect("hashing does not panic");
+        if let Ok(document) = &mut document {
+            numbers::restore(document, &written);
+        }
+        (named, document)
     })
 }
 
 #[cfg(target_family = "wasm")]
 fn name_and_parse(bytes: &[u8]) -> (String, serde_json::Result<Value>) {
-    (ni_name(bytes), serde_json::from_slice(bytes))
+    (ni_name(bytes), numbers::parse(bytes))
 }
 
 /// Converts one document. `facts` is what the caller says of it beside its octets.

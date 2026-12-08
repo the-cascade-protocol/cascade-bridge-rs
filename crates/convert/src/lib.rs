@@ -5,6 +5,7 @@ mod codes;
 mod convert;
 mod facts;
 mod naming;
+mod numbers;
 mod path;
 mod rule;
 pub mod rules;
@@ -16,6 +17,7 @@ pub use codes::{notations, CodeSystems};
 pub use convert::{convert, Converted};
 pub use facts::{normalised_base_url, Facts, Supplied};
 pub use naming::{ni_name, record_name};
+pub use numbers::parse;
 pub use path::{literal, Path};
 pub use rule::{
     Adapter, Ctx, Finding, Held, Index, Object, Out, Record, Release, Rule, Source, Subject,
