@@ -242,6 +242,11 @@ pub trait Adapter {
         source: &Source,
         not_built: &mut BTreeMap<String, usize>,
     ) -> (Vec<Record<'d>>, Index<'d>);
+    /// For an adapter of an XML source: the namespaces of its names, and the prefix each is
+    /// written with. None where the source is JSON.
+    fn xml(&self) -> Option<&'static crate::xml::Namespaces> {
+        None
+    }
     /// The adapter's tables, one of the kind `all` for every record.
     fn tables(&self) -> &[Table];
     fn codes(&self) -> &CodeSystems;

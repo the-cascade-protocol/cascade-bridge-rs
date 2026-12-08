@@ -65,6 +65,44 @@ pub fn exact_matches(turtle: &str, scheme: &str) -> Result<HashMap<String, Strin
         .collect())
 }
 
+/// Each concept of a scheme whose exact or broad match is a node with a notation of its own: its
+/// notation, and the notation it is matched to.
+pub fn matched_notations(turtle: &str, scheme: &str) -> Result<HashMap<String, String>, String> {
+    const MATCHES: [&str; 2] = [
+        "http://www.w3.org/2004/02/skos/core#exactMatch",
+        "http://www.w3.org/2004/02/skos/core#broadMatch",
+    ];
+    let mut in_scheme = HashSet::new();
+    let mut notations = HashMap::new();
+    let mut matches = Vec::new();
+    for triple in TurtleParser::new().for_slice(turtle) {
+        let triple = triple.map_err(|error| error.to_string())?;
+        let subject = triple.subject.to_string();
+        match (triple.predicate.as_str(), &triple.object) {
+            (IN_SCHEME, oxrdf::Term::NamedNode(stated)) if stated.as_str() == scheme => {
+                in_scheme.insert(subject);
+            }
+            (NOTATION, oxrdf::Term::Literal(notation)) => {
+                notations.insert(subject, notation.value().to_owned());
+            }
+            (predicate, matched) if MATCHES.contains(&predicate) => {
+                matches.push((subject, matched.to_string()));
+            }
+            _ => {}
+        }
+    }
+    Ok(matches
+        .into_iter()
+        .filter(|(subject, _)| in_scheme.contains(subject))
+        .filter_map(|(subject, matched)| {
+            Some((
+                notations.get(&subject)?.clone(),
+                notations.get(&matched)?.clone(),
+            ))
+        })
+        .collect())
+}
+
 /// The code systems a coding's system is read as, and the stem of the IRIs its codes are written as.
 #[derive(Default)]
 pub struct CodeSystems {

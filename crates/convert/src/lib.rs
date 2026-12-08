@@ -12,8 +12,9 @@ pub mod rules;
 mod table;
 pub mod term;
 pub mod vectors;
+pub mod xml;
 
-pub use codes::{exact_matches, notations, CodeSystems};
+pub use codes::{exact_matches, matched_notations, notations, CodeSystems};
 pub use convert::{accepts, convert, Converted};
 pub use facts::{normalised_base_url, Facts, Supplied};
 pub use naming::{ni_name, record_name};

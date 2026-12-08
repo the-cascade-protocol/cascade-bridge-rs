@@ -2,12 +2,14 @@ use crate::term::{self, Term};
 use serde_json::Value;
 use serde_json_path::JsonPath;
 
-/// Where a row reads, from the record's resource: a JSONPath (RFC 9535).
+/// Where a row reads, from the record's resource: a JSONPath (RFC 9535), or, for an XML source,
+/// a path written with slashes, which begins with no `$`.
 pub struct Path(JsonPath);
 
 impl Path {
     pub fn parse(text: &str) -> Result<Path, String> {
-        JsonPath::parse(text)
+        let slashed = (!text.starts_with('$')).then(|| crate::xml::slashed(text));
+        JsonPath::parse(slashed.as_deref().unwrap_or(text))
             .map(Path)
             .map_err(|error| format!("{text} is no JSONPath: {error}"))
     }

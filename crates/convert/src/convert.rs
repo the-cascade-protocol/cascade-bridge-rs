@@ -3,6 +3,7 @@ use crate::naming::ni_name;
 use crate::numbers;
 use crate::rule::{Adapter, Ctx, Finding, Object, Out, Source, Statement, Subject};
 use crate::term;
+use crate::xml;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -89,7 +90,12 @@ fn name_and_parse(bytes: &[u8]) -> (String, serde_json::Result<Value>) {
 
 /// Whether an adapter reads a document: it is JSON, and of the adapter's format.
 pub fn accepts(bytes: &[u8], adapter: &dyn Adapter) -> bool {
-    serde_json::from_slice(bytes).is_ok_and(|document| adapter.accepts(&document))
+    match adapter.xml() {
+        None => serde_json::from_slice(bytes).is_ok_and(|document| adapter.accepts(&document)),
+        Some(namespaces) => {
+            xml::parse(bytes, namespaces).is_ok_and(|document| adapter.accepts(&document))
+        }
+    }
 }
 
 /// The document and the conversion, said once for every record: what the caller supplied, that
@@ -179,8 +185,20 @@ pub fn convert(
         *clock = Instant::now();
     };
 
-    let (named, document) = name_and_parse(bytes);
-    let document = document.map_err(|error| format!("the document is not JSON: {error}"))?;
+    let namespaces = adapter.xml();
+    let (named, document) = match namespaces {
+        None => {
+            let (named, document) = name_and_parse(bytes);
+            let document =
+                document.map_err(|error| format!("the document is not JSON: {error}"))?;
+            (named, document)
+        }
+        Some(namespaces) => (
+            ni_name(bytes),
+            xml::parse(bytes, namespaces)
+                .map_err(|error| format!("the document is not XML: {error}"))?,
+        ),
+    };
     lap("hash and parse", &mut clock);
     if !adapter.accepts(&document) {
         return Err("the adapter does not read this document".to_owned());
@@ -295,18 +313,43 @@ pub fn convert(
              {arrival} <http://www.w3.org/ns/oa#hasSource> <{named}> .\n\
              {arrival} <http://www.w3.org/ns/prov#wasDerivedFrom> <{named}> .\n\
              {arrival} <http://www.w3.org/ns/prov#wasGeneratedBy> {import} .\n\
-             {arrival} <http://www.w3.org/ns/oa#hasSelector> {selector} .\n\
-             {selector} <{RDF_TYPE}> <http://www.w3.org/ns/oa#FragmentSelector> .\n\
-             {selector} <http://purl.org/dc/terms/conformsTo> <https://www.rfc-editor.org/rfc/rfc6901> .\n\
-             {selector} <http://www.w3.org/1999/02/22-rdf-syntax-ns#value> "
+             {arrival} <http://www.w3.org/ns/oa#hasSelector> {selector} .\n"
         ));
-        writeln!(graph, "{} .", term::text(record.place.as_str()))
-            .expect("a String takes any text");
-        triples += 8;
+        // A place in a JSON document is a JSON Pointer; in an XML document, XPath.
+        let place = match namespaces {
+            None => {
+                graph.push_str(&format!(
+                    "{selector} <{RDF_TYPE}> <http://www.w3.org/ns/oa#FragmentSelector> .\n\
+                     {selector} <http://purl.org/dc/terms/conformsTo> <https://www.rfc-editor.org/rfc/rfc6901> .\n"
+                ));
+                triples += 8;
+                record.place.clone()
+            }
+            Some(namespaces) => {
+                graph.push_str(&format!(
+                    "{selector} <{RDF_TYPE}> <http://www.w3.org/ns/oa#XPathSelector> .\n"
+                ));
+                triples += 7;
+                xml::xpath(&record.place, namespaces)
+            }
+        };
+        writeln!(
+            graph,
+            "{selector} <http://www.w3.org/1999/02/22-rdf-syntax-ns#value> {} .",
+            term::text(place)
+        )
+        .expect("a String takes any text");
     }
     triples += described(adapter, &named, &import, &facts, &mut graph);
     lap("run the rows and name the versions", &mut clock);
 
+    if let Some(namespaces) = namespaces {
+        // A finding's place is from its record's: XPath with no slash before its first step.
+        for finding in &mut findings {
+            finding.record = xml::xpath(&finding.record, namespaces);
+            finding.at = xml::xpath_within(&finding.at, namespaces);
+        }
+    }
     Ok(Converted {
         graph,
         triples,
