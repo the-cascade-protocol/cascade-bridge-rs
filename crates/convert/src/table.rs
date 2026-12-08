@@ -19,7 +19,7 @@ pub enum On {
 struct TableFile {
     kind: String,
     #[serde(default)]
-    from: BTreeMap<String, String>,
+    from: From,
     becomes: Option<String>,
     /// What the adapter reads of a resource to tell that it is of this kind: paths of member
     /// names.
@@ -32,6 +32,15 @@ struct TableFile {
     #[serde(default)]
     gaps: BTreeMap<String, String>,
     rows: Vec<RowFile>,
+}
+
+/// Which resources are of a table's kind.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct From {
+    #[serde(rename = "resourceType")]
+    resource_type: Option<String>,
+    when: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -236,8 +245,8 @@ impl Table {
             .map(|file| {
                 Ok(Table {
                     kind: file.kind.clone(),
-                    resource_type: file.from.get("resourceType").cloned(),
-                    when: file.from.get("when").cloned(),
+                    resource_type: file.from.resource_type.clone(),
+                    when: file.from.when.clone(),
                     class: file.becomes.as_deref().map(|name| expand(name, prefixes)),
                     alone: file.alone,
                     told_by: file.told_by.clone(),
