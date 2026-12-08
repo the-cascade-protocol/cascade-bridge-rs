@@ -31,13 +31,8 @@ fn each_shared_rule_passes_its_vectors() {
     assert!(!files.is_empty(), "no vector file in {}", folder.display());
     for file in &files {
         let rule = file.trim_end_matches(".yaml");
-        let (ran, failed) = vectors::run(
-            &read(file),
-            &PREFIXES,
-            &rules::shared,
-            &codes,
-        )
-        .unwrap_or_else(|error| panic!("{rule}: {error}"));
+        let (ran, failed) = vectors::run(&read(file), &PREFIXES, &rules::shared, &codes)
+            .unwrap_or_else(|error| panic!("{rule}: {error}"));
         assert!(ran > 0, "{rule} has no vector");
         failures.extend(
             failed
