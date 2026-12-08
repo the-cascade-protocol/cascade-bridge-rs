@@ -26,6 +26,11 @@ pub struct FhirR4 {
     kinds: HashMap<String, usize>,
 }
 
+/// A rule by its name: one of the adapter's own, else a shared one.
+pub fn rule(name: &str) -> Option<cascade_convert::Make> {
+    rules::named(name).or_else(|| cascade_convert::rules::shared(name))
+}
+
 impl FhirR4 {
     /// Reads the adapter from a folder: its code systems, and one table per kind of record.
     pub fn load(folder: &Path) -> Result<Self, String> {
@@ -47,9 +52,7 @@ impl FhirR4 {
             .iter()
             .map(|file| read(file))
             .collect::<Result<_, _>>()?;
-        let tables = Table::load(&files, &PREFIXES, &|name| {
-            rules::named(name).or_else(|| cascade_convert::rules::shared(name))
-        })?;
+        let tables = Table::load(&files, &PREFIXES, &rule)?;
         let kinds = tables
             .iter()
             .enumerate()

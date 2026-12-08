@@ -1,0 +1,19 @@
+# instant: A FHIR instant as an xsd:dateTime; a value that holds no time is refused.
+
+- name: an instant is an xsd:dateTime in its canonical form
+  row: { path: $.meta.lastUpdated, predicate: ex:updated, rule: instant, gap: ex:notADate, on: arrival }
+  given: { meta: { lastUpdated: "2019-03-05T10:20:30.000+00:00" } }
+  writes:
+    - arrival ex:updated "2019-03-05T10:20:30Z"^^xsd:dateTime
+
+- name: a day with no time is refused
+  row: { path: $.meta.lastUpdated, predicate: ex:updated, rule: instant, gap: ex:notADate, on: arrival }
+  given: { meta: { lastUpdated: "2019-03-05" } }
+  findings:
+    - { at: /meta/lastUpdated, gap: ex:notADate, holding: '"2019-03-05"' }
+
+- name: words are refused
+  row: { path: $.meta.lastUpdated, predicate: ex:updated, rule: instant, gap: ex:notADate, on: arrival }
+  given: { meta: { lastUpdated: yesterday } }
+  findings:
+    - { at: /meta/lastUpdated, gap: ex:notADate, holding: '"yesterday"' }

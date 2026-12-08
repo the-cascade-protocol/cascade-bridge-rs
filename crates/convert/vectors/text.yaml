@@ -1,0 +1,23 @@
+# text: The value as written.
+
+- name: a string is written as it stands
+  row: { path: $.status, predicate: ex:status, rule: text }
+  given: { status: "active " }
+  writes:
+    - version ex:status "active "
+
+- name: a whole number is written as an integer
+  row: { path: $.count, predicate: ex:count, rule: text }
+  given: { count: 3 }
+  writes:
+    - version ex:count "3"^^xsd:integer
+
+- name: an object is no value, and nothing is written
+  row: { path: $.status, predicate: ex:status, rule: text }
+  given: { status: { code: active } }
+
+- name: a row that writes on the record writes there
+  row: { path: $.id, predicate: ex:id, rule: text, on: record }
+  given: { id: c1 }
+  writes:
+    - record ex:id "c1"

@@ -241,8 +241,9 @@ impl Rule for Instant {
 }
 
 /// **coding.** A coding as an IRI where its system has an IRI form, else as a literal typed by its
-/// system on the row's `other` predicate; one with no system, no code or a system that is no
-/// absolute URI is refused at that member. A coding that says why a value is absent is not a code.
+/// system on the row's `other` predicate. One with no system, or a code of blanks, is refused at
+/// its code; one with no code, at its system; one whose system is no absolute URI, at its system
+/// and at its code. A coding that says why a value is absent is not a code.
 struct Coding {
     predicate: String,
     other: String,

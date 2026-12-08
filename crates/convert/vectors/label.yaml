@@ -1,0 +1,17 @@
+# label: A CodeableConcept's text, else the display of its first coding that has one.
+
+- name: the text is the label, whatever its codings display
+  row: { path: $.code, predicate: ex:name, rule: label }
+  given: { code: { text: Asthma, coding: [{ display: Asthma (disorder) }] } }
+  writes:
+    - version ex:name "Asthma"
+
+- name: with no text, the first coding that has a display gives it
+  row: { path: $.code, predicate: ex:name, rule: label }
+  given: { code: { coding: [{ code: "1" }, { display: Second }, { display: Third }] } }
+  writes:
+    - version ex:name "Second"
+
+- name: with neither, nothing is written
+  row: { path: $.code, predicate: ex:name, rule: label }
+  given: { code: { coding: [{ code: "1" }] } }

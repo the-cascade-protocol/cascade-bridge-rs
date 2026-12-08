@@ -1,0 +1,21 @@
+# not-carried: Nothing is written; the value, or its member the row names as `holding`, is
+# reported under the row's gap.
+
+- name: the value is reported where it stands, holding it
+  row: { path: $.recordedDate, rule: not-carried, gap: ex:notCarried }
+  given: { recordedDate: "2019-03-05" }
+  findings:
+    - { at: /recordedDate, gap: ex:notCarried, holding: '"2019-03-05"' }
+
+- name: each item is reported, holding the member the row names
+  row: { path: "$.identifier[*]", rule: not-carried, with: { holding: value }, gap: ex:notCarried }
+  given: { identifier: [{ system: urn:example:ids, value: A1 }, { value: B2 }] }
+  findings:
+    - { at: /identifier/0, gap: ex:notCarried, holding: '"A1"' }
+    - { at: /identifier/1, gap: ex:notCarried, holding: '"B2"' }
+
+- name: an item without that member is reported holding nothing
+  row: { path: "$.identifier[*]", rule: not-carried, with: { holding: value }, gap: ex:notCarried }
+  given: { identifier: [{ system: urn:example:ids }] }
+  findings:
+    - { at: /identifier/0, gap: ex:notCarried }

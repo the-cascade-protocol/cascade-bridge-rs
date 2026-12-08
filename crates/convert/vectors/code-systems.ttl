@@ -1,0 +1,25 @@
+@prefix skos:    <http://www.w3.org/2004/02/skos/core#> .
+@prefix void:    <http://rdfs.org/ns/void#> .
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+@prefix cascade: <https://ns.cascadeprotocol.org/cascade#> .
+
+# The code systems the shared rules' vectors are read with.
+
+<urn:example:systems> a skos:ConceptScheme .
+<urn:example:reasons> a skos:ConceptScheme .
+
+<urn:example:snomed> skos:inScheme <urn:example:systems> ;
+  skos:notation "2.16.840.1.113883.6.96" ;
+  cascade:codingSystemUri "http://snomed.info/sct"^^xsd:anyURI ;
+  void:uriSpace "http://snomed.info/id/" .
+
+<urn:example:icd10> skos:inScheme <urn:example:systems> ;
+  skos:hiddenLabel "http://terminology.hl7.org/CodeSystem/icd10CM" ;
+  cascade:codingSystemUri "http://hl7.org/fhir/sid/icd-10-cm"^^xsd:anyURI ;
+  void:uriSpace "urn:example:icd10/" .
+
+<urn:example:absent> skos:inScheme <urn:example:systems> ;
+  cascade:codingSystemUri "http://terminology.hl7.org/CodeSystem/data-absent-reason"^^xsd:anyURI ;
+  void:uriSpace "urn:example:absent/" .
+
+<urn:example:absent/unknown> skos:inScheme <urn:example:reasons> .

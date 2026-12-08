@@ -9,6 +9,7 @@ mod rule;
 pub mod rules;
 mod table;
 pub mod term;
+pub mod vectors;
 
 pub use codes::CodeSystems;
 pub use convert::{convert, Converted};

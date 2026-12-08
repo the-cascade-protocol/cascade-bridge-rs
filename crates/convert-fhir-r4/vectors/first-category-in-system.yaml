@@ -1,0 +1,47 @@
+# first-category-in-system: The codings of the row's system in the first category that has one
+# are carried. Every other category is refused, holding the code of its first coding, else its
+# text: as repeated where some category was carried, and under the row's gap where none was.
+
+- name: the first category of the system is carried, and a later one is refused as repeated
+  row: { path: $.category, predicate: ex:category, rule: first-category-in-system, with: { system: http://example.org/categories }, gap: ex:outside }
+  given:
+    category:
+      - { coding: [{ system: http://example.org/categories, code: problem }] }
+      - { coding: [{ system: http://example.org/categories, code: encounter }] }
+  writes:
+    - version ex:category "problem"
+  findings:
+    - { at: /category/1, gap: fhirr4:conditionOrAllergyCategoryRepeated, holding: '"encounter"' }
+
+- name: a category of another system before the carried one is refused as repeated too
+  row: { path: $.category, predicate: ex:category, rule: first-category-in-system, with: { system: http://example.org/categories }, gap: ex:outside }
+  given:
+    category:
+      - { coding: [{ system: http://example.org/other, code: local }] }
+      - { coding: [{ system: http://example.org/categories, code: problem }] }
+  writes:
+    - version ex:category "problem"
+  findings:
+    - { at: /category/0, gap: fhirr4:conditionOrAllergyCategoryRepeated, holding: '"local"' }
+
+- name: where no category is of the system, each is refused under the row's gap, holding its text where it has no coding
+  row: { path: $.category, predicate: ex:category, rule: first-category-in-system, with: { system: http://example.org/categories }, gap: ex:outside }
+  given:
+    category:
+      - { coding: [{ system: http://example.org/other, code: local }] }
+      - { text: Something else }
+  findings:
+    - { at: /category/0, gap: ex:outside, holding: '"local"' }
+    - { at: /category/1, gap: ex:outside, holding: '"Something else"' }
+
+- name: every coding of the system in the carried category is carried
+  row: { path: $.category, predicate: ex:category, rule: first-category-in-system, with: { system: http://example.org/categories }, gap: ex:outside }
+  given:
+    category:
+      - coding:
+          - { system: http://example.org/categories, code: problem }
+          - { system: http://example.org/other, code: local }
+          - { system: http://example.org/categories, code: health-concern }
+  writes:
+    - version ex:category "problem"
+    - version ex:category "health-concern"

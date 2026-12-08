@@ -22,15 +22,15 @@ pub struct Converted {
     pub timings: Vec<(&'static str, Duration)>,
 }
 
-struct Names<'a> {
-    record: &'a str,
-    version: &'a str,
-    arrival: usize,
+pub(crate) struct Names<'a> {
+    pub(crate) record: &'a str,
+    pub(crate) version: &'a str,
+    pub(crate) arrival: usize,
 }
 
 impl Statement<'_> {
     /// The statement as one N-Triples line.
-    fn write(&self, names: &Names, into: &mut String) {
+    pub(crate) fn write(&self, names: &Names, into: &mut String) {
         match &self.subject {
             Subject::Record => into.extend(["<", names.record, ">"]),
             Subject::Version => into.extend(["<", names.version, ">"]),

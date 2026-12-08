@@ -1,0 +1,24 @@
+# code-in-system: The code of a coding of the row's system; a code of another system, or of none,
+# is refused.
+
+- name: a code of the row's system is written as it stands
+  row: { path: "$.status.coding[*]", predicate: ex:status, rule: code-in-system, with: { system: http://example.org/status }, gap: ex:outside }
+  given: { status: { coding: [{ system: http://example.org/status, code: active }] } }
+  writes:
+    - version ex:status "active"
+
+- name: a code of another system is refused at the code, holding it
+  row: { path: "$.status.coding[*]", predicate: ex:status, rule: code-in-system, with: { system: http://example.org/status }, gap: ex:outside }
+  given: { status: { coding: [{ system: http://example.org/other, code: active }] } }
+  findings:
+    - { at: /status/coding/0/code, gap: ex:outside, holding: '"active"' }
+
+- name: a code of no system is refused
+  row: { path: "$.status.coding[*]", predicate: ex:status, rule: code-in-system, with: { system: http://example.org/status }, gap: ex:outside }
+  given: { status: { coding: [{ code: active }] } }
+  findings:
+    - { at: /status/coding/0/code, gap: ex:outside, holding: '"active"' }
+
+- name: a coding with no code is neither written nor refused
+  row: { path: "$.status.coding[*]", predicate: ex:status, rule: code-in-system, with: { system: http://example.org/status }, gap: ex:outside }
+  given: { status: { coding: [{ system: http://example.org/status }] } }

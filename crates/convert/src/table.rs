@@ -28,7 +28,7 @@ struct TableFile {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RowFile {
+pub(crate) struct RowFile {
     /// The resource itself where the row names no path.
     #[serde(default = "whole")]
     path: String,
@@ -120,6 +120,53 @@ fn expand(name: &str, prefixes: &[(&str, &str)]) -> String {
     }
 }
 
+impl RowFile {
+    /// The row with its rule made. `kind` says whose row it is where it is refused, `gaps` gives
+    /// the gap of a rule the row names none for, and `rule` finds a rule by its name.
+    pub(crate) fn made(
+        &self,
+        kind: &str,
+        gaps: &BTreeMap<&str, &str>,
+        prefixes: &[(&str, &str)],
+        rule: &dyn Fn(&str) -> Option<Make>,
+    ) -> Result<Row, String> {
+        let refused = |why: String| format!("{kind}, the row at `{}`: {why}", self.path);
+        let make = rule(&self.rule).ok_or_else(|| refused(format!("{} is no rule", self.rule)))?;
+        let gap = self
+            .gap
+            .as_deref()
+            .or_else(|| gaps.get(self.rule.as_str()).copied());
+        let mut params = Params {
+            rule: &self.rule,
+            predicate: self.predicate.as_deref().map(|name| expand(name, prefixes)),
+            gap: gap.map(|name| expand(name, prefixes)),
+            with: self.with.clone(),
+            prefixes,
+        };
+        let made = make(&mut params).map_err(&refused)?;
+        if params.predicate.is_some() {
+            return Err(refused(format!(
+                "the rule {} writes nothing, and the row names a predicate",
+                self.rule
+            )));
+        }
+        if params.gap.is_some() && self.gap.is_some() {
+            return Err(refused(format!(
+                "the rule {} refuses nothing, and the row names a gap",
+                self.rule
+            )));
+        }
+        if let Some(name) = params.with.keys().next() {
+            return Err(refused(format!("the rule {} takes no `{name}`", self.rule)));
+        }
+        Ok(Row {
+            path: Path::parse(&self.path).map_err(&refused)?,
+            on: self.on,
+            rule: made,
+        })
+    }
+}
+
 impl Table {
     /// Reads an adapter's tables, each a YAML file, and makes every row's rule. `rule` finds a
     /// rule by its name.
@@ -137,54 +184,20 @@ impl Table {
             .flat_map(|file| &file.gaps)
             .map(|(rule, gap)| (rule.as_str(), gap.as_str()))
             .collect();
-        let mut tables = Vec::new();
-        for file in &files {
-            let mut rows = Vec::new();
-            for row in &file.rows {
-                let refused =
-                    |why: String| format!("{}, the row at `{}`: {why}", file.kind, row.path);
-                let make =
-                    rule(&row.rule).ok_or_else(|| refused(format!("{} is no rule", row.rule)))?;
-                let mut params = Params {
-                    rule: &row.rule,
-                    predicate: row.predicate.as_deref().map(|name| expand(name, prefixes)),
-                    gap: row
-                        .gap
-                        .as_deref()
-                        .or_else(|| gaps.get(row.rule.as_str()).copied())
-                        .map(|name| expand(name, prefixes)),
-                    with: row.with.clone(),
-                    prefixes,
-                };
-                let made = make(&mut params).map_err(&refused)?;
-                if params.predicate.is_some() {
-                    return Err(refused(format!(
-                        "the rule {} writes nothing, and the row names a predicate",
-                        row.rule
-                    )));
-                }
-                if params.gap.is_some() && row.gap.is_some() {
-                    return Err(refused(format!(
-                        "the rule {} refuses nothing, and the row names a gap",
-                        row.rule
-                    )));
-                }
-                if let Some(name) = params.with.keys().next() {
-                    return Err(refused(format!("the rule {} takes no `{name}`", row.rule)));
-                }
-                rows.push(Row {
-                    path: Path::parse(&row.path).map_err(&refused)?,
-                    on: row.on,
-                    rule: made,
-                });
-            }
-            tables.push(Table {
-                kind: file.kind.clone(),
-                resource_type: file.from.get("resourceType").cloned(),
-                class: file.becomes.as_deref().map(|name| expand(name, prefixes)),
-                rows,
-            });
-        }
-        Ok(tables)
+        files
+            .iter()
+            .map(|file| {
+                Ok(Table {
+                    kind: file.kind.clone(),
+                    resource_type: file.from.get("resourceType").cloned(),
+                    class: file.becomes.as_deref().map(|name| expand(name, prefixes)),
+                    rows: file
+                        .rows
+                        .iter()
+                        .map(|row| row.made(&file.kind, &gaps, prefixes, rule))
+                        .collect::<Result<_, String>>()?,
+                })
+            })
+            .collect()
     }
 }

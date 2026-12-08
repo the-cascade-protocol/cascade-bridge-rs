@@ -1,0 +1,59 @@
+# date: A FHIR date or dateTime as a value typed by how precisely it was written; a time without
+# seconds is padded and what was written is kept; anything else is refused.
+
+- name: a year is an xsd:gYear
+  row: { path: $.onset, predicate: ex:onset, rule: date, gap: ex:notADate }
+  given: { onset: "2019" }
+  writes:
+    - version ex:onset "2019"^^xsd:gYear
+
+- name: a year and month is an xsd:gYearMonth
+  row: { path: $.onset, predicate: ex:onset, rule: date, gap: ex:notADate }
+  given: { onset: "2019-03" }
+  writes:
+    - version ex:onset "2019-03"^^xsd:gYearMonth
+
+- name: a day is an xsd:date
+  row: { path: $.onset, predicate: ex:onset, rule: date, gap: ex:notADate }
+  given: { onset: "2020-02-29" }
+  writes:
+    - version ex:onset "2020-02-29"^^xsd:date
+
+- name: a time is an xsd:dateTime in its canonical form
+  row: { path: $.onset, predicate: ex:onset, rule: date, gap: ex:notADate }
+  given: { onset: "2019-03-05T10:20:30.500+00:00" }
+  writes:
+    - version ex:onset "2019-03-05T10:20:30.5Z"^^xsd:dateTime
+
+- name: a time keeps a zone that is not UTC
+  row: { path: $.onset, predicate: ex:onset, rule: date, gap: ex:notADate }
+  given: { onset: "2019-03-05T10:20:30-05:00" }
+  writes:
+    - version ex:onset "2019-03-05T10:20:30-05:00"^^xsd:dateTime
+
+- name: a time written to the minute is padded, and a node keeps it as written
+  row: { path: $.onset, predicate: ex:onset, rule: date, gap: ex:notADate }
+  given: { onset: "2019-03-05T10:20+01:00" }
+  writes:
+    - version ex:onset "2019-03-05T10:20:00+01:00"^^xsd:dateTime
+    - version cascade:paddedDateTime version#padded-onset
+    - version#padded-onset cascade:paddedDateTimeProperty ex:onset
+    - version#padded-onset cascade:timeAsWritten "2019-03-05T10:20+01:00"
+
+- name: a day the calendar lacks is refused where it stands, holding it
+  row: { path: $.onset, predicate: ex:onset, rule: date, gap: ex:notADate }
+  given: { onset: "2019-02-29" }
+  findings:
+    - { at: /onset, gap: ex:notADate, holding: '"2019-02-29"' }
+
+- name: a time with no zone is refused
+  row: { path: $.onset, predicate: ex:onset, rule: date, gap: ex:notADate }
+  given: { onset: "2019-03-05T10:20:30" }
+  findings:
+    - { at: /onset, gap: ex:notADate, holding: '"2019-03-05T10:20:30"' }
+
+- name: words are refused
+  row: { path: $.onset, predicate: ex:onset, rule: date, gap: ex:notADate }
+  given: { onset: last spring }
+  findings:
+    - { at: /onset, gap: ex:notADate, holding: '"last spring"' }
