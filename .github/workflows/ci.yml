@@ -36,7 +36,8 @@ jobs:
           path: cascade-bridge-rs
           persist-credentials: false
       # The adapter's default branch, or the pull request of it that this one's description
-      # names on a `Depends-On:` line.
+      # names on a `Tested-With:` line. Not `Depends-On:`, which says that pull request merges
+      # first: an adapter is built on this converter, so it merges after.
       - name: check the adapter out
         env:
           ADAPTER: ${{ matrix.adapter }}
@@ -45,7 +46,7 @@ jobs:
           set -euo pipefail
           url="https://github.com/the-cascade-protocol/${ADAPTER}"
           git clone --quiet "${url}" "${ADAPTER}"
-          number="$(printf '%s\n' "${DESCRIPTION}" | tr -d '\r' | sed -n "s|^Depends-On: ${url}/pull/\([0-9][0-9]*\)\$|\1|p" | head -n 1)"
+          number="$(printf '%s\n' "${DESCRIPTION}" | tr -d '\r' | sed -n "s|^Tested-With: ${url}/pull/\([0-9][0-9]*\)\$|\1|p" | head -n 1)"
           if [ -n "${number}" ]; then
             git -C "${ADAPTER}" fetch --quiet origin "pull/${number}/head"
             git -C "${ADAPTER}" checkout --quiet --detach FETCH_HEAD
