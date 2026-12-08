@@ -49,3 +49,19 @@
 - name: a concept with a code and no reason writes and refuses nothing
   row: { path: $.code, predicate: ex:code, rule: absent-reason, gap: ex:reasonNotCarried }
   given: { code: { coding: [{ system: http://snomed.info/sct, code: "1" }] } }
+
+- name: a reason on a value's own element is why that value is absent
+  row: { path: $._when, predicate: ex:when, rule: absent-reason, gap: ex:reasonNotCarried, with: { beside: when whenPeriod } }
+  given: { _when: { extension: [{ url: http://hl7.org/fhir/StructureDefinition/data-absent-reason, valueCode: unknown }] } }
+  writes:
+    - version cascade:valueAbsentForReason version#absent-when
+    - version#absent-when cascade:absentValueProperty ex:when
+    - version#absent-when cascade:absentReasonCode <urn:example:absent/unknown>
+
+- name: a reason on an element whose value the resource states is refused
+  row: { path: $._when, predicate: ex:when, rule: absent-reason, gap: ex:reasonNotCarried, with: { beside: when whenPeriod } }
+  given:
+    whenPeriod: { start: "2020" }
+    _when: { extension: [{ url: http://hl7.org/fhir/StructureDefinition/data-absent-reason, valueCode: unknown }] }
+  findings:
+    - { at: /_when/extension/0/valueCode, gap: ex:reasonNotCarried, holding: '"unknown"' }

@@ -1,0 +1,11 @@
+# boolean: `true` or `false` as an `xsd:boolean`; anything else writes nothing.
+
+- name: false is an xsd:boolean
+  row: { path: $.gone, predicate: ex:gone, rule: boolean }
+  given: { gone: false }
+  writes:
+    - version ex:gone "false"^^xsd:boolean
+
+- name: a word writes nothing
+  row: { path: $.gone, predicate: ex:gone, rule: boolean }
+  given: { gone: maybe }

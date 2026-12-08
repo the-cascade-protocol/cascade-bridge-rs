@@ -1,0 +1,20 @@
+# day: A FHIR date: a year, a year and month, or a day. A value with a time, or that is no date,
+# is refused.
+
+- name: a day is an xsd:date
+  row: { path: $.born, predicate: ex:born, rule: day, gap: ex:dateNotCarried }
+  given: { born: "1980-02-03" }
+  writes:
+    - version ex:born "1980-02-03"^^xsd:date
+
+- name: a year is an xsd:gYear
+  row: { path: $.born, predicate: ex:born, rule: day, gap: ex:dateNotCarried }
+  given: { born: "1980" }
+  writes:
+    - version ex:born "1980"^^xsd:gYear
+
+- name: a value with a time is refused
+  row: { path: $.born, predicate: ex:born, rule: day, gap: ex:dateNotCarried }
+  given: { born: "1980-02-03T04:05:06Z" }
+  findings:
+    - { at: /born, gap: ex:dateNotCarried, holding: '"1980-02-03T04:05:06Z"' }

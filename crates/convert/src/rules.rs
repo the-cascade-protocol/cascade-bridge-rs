@@ -18,6 +18,7 @@ const TIME_AS_WRITTEN: &str = "https://ns.cascadeprotocol.org/cascade#timeAsWrit
 const VALUE_ABSENT_FOR_REASON: &str = "https://ns.cascadeprotocol.org/cascade#valueAbsentForReason";
 const ABSENT_VALUE_PROPERTY: &str = "https://ns.cascadeprotocol.org/cascade#absentValueProperty";
 const ABSENT_REASON_CODE: &str = "https://ns.cascadeprotocol.org/cascade#absentReasonCode";
+const XSD_BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
 const DATA_ABSENT_REASON: &str = "http://terminology.hl7.org/CodeSystem/data-absent-reason";
 const NULL_FLAVOR: &str = "http://terminology.hl7.org/CodeSystem/v3-NullFlavor";
 const DATA_ABSENT_REASON_EXTENSION: &str =
@@ -29,6 +30,10 @@ pub fn shared(name: &str) -> Option<Make> {
         "text" => Text::make,
         "label" => Label::make,
         "date" => Date::make,
+        "day" => Day::make,
+        "one-of" => OneOf::make,
+        "boolean" => Boolean::make,
+        "stated" => Stated::make,
         "instant" => Instant::make,
         "coding" => Coding::make,
         "code-in-system" => CodeInSystem::make,
@@ -210,6 +215,123 @@ impl Rule for Date {
     }
 }
 
+/// **day.** A FHIR date: a year, a year and month, or a day. A value with a time, or that is no
+/// date, is refused.
+struct Day {
+    predicate: String,
+    gap: String,
+}
+
+impl Day {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(Day {
+            predicate: row.predicate()?,
+            gap: row.gap()?,
+        }))
+    }
+}
+
+impl Rule for Day {
+    fn apply<'t>(&'t self, value: &Value, pointer: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        let read = value
+            .as_str()
+            .filter(|written| written.len() <= 10)
+            .and_then(read_date);
+        match read {
+            Some((read, _)) => out.write(&self.predicate, read),
+            None => {
+                if let Some(written) = literal(value) {
+                    out.refuse(&self.gap, pointer, Some(written));
+                }
+            }
+        }
+    }
+}
+
+/// **one-of.** The value as written where it is one of the row's `among`, words apart by
+/// spaces; any other is refused.
+struct OneOf {
+    predicate: String,
+    gap: String,
+    among: Vec<String>,
+}
+
+impl OneOf {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(OneOf {
+            predicate: row.predicate()?,
+            gap: row.gap()?,
+            among: row
+                .text("among")?
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect(),
+        }))
+    }
+}
+
+impl Rule for OneOf {
+    fn apply<'t>(&'t self, value: &Value, pointer: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        let Some(written) = literal(value) else {
+            return;
+        };
+        if value
+            .as_str()
+            .is_some_and(|written| self.among.iter().any(|one| one == written))
+        {
+            out.write(&self.predicate, written);
+        } else {
+            out.refuse(&self.gap, pointer, Some(written));
+        }
+    }
+}
+
+/// **boolean.** `true` or `false` as an `xsd:boolean`; anything else writes nothing.
+struct Boolean {
+    predicate: String,
+}
+
+impl Boolean {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(Boolean {
+            predicate: row.predicate()?,
+        }))
+    }
+}
+
+impl Rule for Boolean {
+    fn apply<'t>(&'t self, value: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        let read = match value {
+            Value::Bool(read) => Some(*read),
+            Value::String(written) if written == "true" => Some(true),
+            Value::String(written) if written == "false" => Some(false),
+            _ => None,
+        };
+        if let Some(read) = read {
+            out.write(&self.predicate, term::typed(read.to_string(), XSD_BOOLEAN));
+        }
+    }
+}
+
+/// **stated.** `true`, as an `xsd:boolean`, where the source has a value at the path at all.
+struct Stated {
+    predicate: String,
+}
+
+impl Stated {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(Stated {
+            predicate: row.predicate()?,
+        }))
+    }
+}
+
+impl Rule for Stated {
+    fn apply<'t>(&'t self, _: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        out.write(&self.predicate, term::typed("true", XSD_BOOLEAN));
+    }
+}
+
 /// **instant.** A FHIR instant as an `xsd:dateTime`; a value that holds no time is refused.
 struct Instant {
     predicate: String,
@@ -367,7 +489,11 @@ impl Rule for CodeInSystem {
 
 /// **absent-reason.** Why the row's predicate has no value: a data-absent-reason or NullFlavor
 /// code its system defines, read only where the concept has no other coding; else refused.
+/// With `beside`, the names of the members that would hold the value, a reason is also refused
+/// where the resource has one of them.
 struct AbsentReason {
+    /// The members of the resource that hold the value the reason stands for.
+    beside: Vec<String>,
     /// The property whose value is absent.
     property: String,
     gap: String,
@@ -380,6 +506,10 @@ impl AbsentReason {
         Ok(Box::new(AbsentReason {
             node: format!("absent-{}", local(&property)),
             property,
+            beside: row
+                .optional("beside")
+                .map(|names| names.split_whitespace().map(str::to_owned).collect())
+                .unwrap_or_default(),
             gap: row.gap()?,
         }))
     }
@@ -424,7 +554,11 @@ impl Rule for AbsentReason {
         let with_value = codings
             .iter()
             .filter_map(both)
-            .any(|(system, _)| !is_absence(&system));
+            .any(|(system, _)| !is_absence(&system))
+            || self
+                .beside
+                .iter()
+                .any(|name| member(ctx.record.resource, name).is_some());
         for (place, coding) in codings.iter().enumerate() {
             let Some((system, code)) = both(coding).filter(|(system, _)| is_absence(system)) else {
                 continue;
