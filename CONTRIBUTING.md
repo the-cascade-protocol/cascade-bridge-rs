@@ -12,27 +12,25 @@ You need git and Rust through `rustup`. [`rust-toolchain.toml`](rust-toolchain.t
 ## Run the checks
 
 ```sh
-cargo fmt --all
-cargo clippy --all-targets --all-features -- -D warnings
-cargo test --all-features
+cargo fmt --all --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --all-features
 ```
 
 ## What a pull request must pass
 
 The job names are required status checks, so do not rename a job in a pull request.
 
-- `tests, format and lints`: the three commands above.
+- `tests, format and lints`: the four commands above.
 - `compatibility`: each adapter's own check, `sh check.sh` in its repository, with the adapter built on your checkout
   of this crate.
 - `ready-to-merge`: holds a pull request until each one it depends on can merge.
 
-Dependencies are pinned exactly and `Cargo.lock` is committed.
-
 ## Commits and pull requests
 
-Use conventional commits, in the impersonal voice: `feat(convert): ...`, `fix: ...`. The commit message says why a
-change was made and what alternative it did not take; no file does. Do not put a closing keyword (`closes`, `fixes`,
-`resolves`) before an issue the pull request does not finish.
+Use conventional commits, in the impersonal voice: `feat(convert): ...`, `fix: ...`. Do not put a closing keyword
+(`closes`, `fixes`, `resolves`) before an issue the pull request does not finish.
 
 ## A change that spans two repositories
 

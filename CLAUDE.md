@@ -14,13 +14,10 @@ repositories, and each builds this crate into its own module.
 - **A shared rule is specified by its vectors**, in `crates/convert/vectors/`: what it is given and what it must write.
   A change to a rule changes its vectors first.
 - **The same document gives the same bytes, everywhere.** Nothing is fetched, nothing is random, and nothing reads a
-  clock or a filesystem: a caller hands the crate the document's octets and the adapter its files' text.
+  filesystem: a caller hands the crate the document's octets and the adapter its files' text. A clock is read only
+  to time a conversion's stages, which are reported beside the graph and never written in it.
 - **What a caller did not ask for costs nothing.** The places nothing carried and the schema check are asked for per
   conversion.
 - **Every dependency is pinned exactly**, and `Cargo.lock` is committed.
 
-## Conventions
-
-- `cargo test --all-features` is the whole of this repository's own check. The `compatibility` check runs each
-  adapter's `check.sh` on this checkout.
-- Conventional commits. Impersonal.
+[`CONTRIBUTING.md`](CONTRIBUTING.md) has the commands a change must pass and how a commit is written.
