@@ -11,5 +11,6 @@ name = "cascade-convert"
 path = "src/main.rs"
 
 [dependencies]
+mimalloc = "=0.1.52"
 cascade-convert = { path = "../convert" }
 cascade-convert-fhir-r4 = { path = "../convert-fhir-r4" }

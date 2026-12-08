@@ -50,6 +50,21 @@ impl Statement<'_> {
     }
 }
 
+/// The document's name and its tree. Where there are threads, it is hashed while it is parsed.
+#[cfg(not(target_family = "wasm"))]
+fn name_and_parse(bytes: &[u8]) -> (String, serde_json::Result<Value>) {
+    std::thread::scope(|scope| {
+        let named = scope.spawn(|| ni_name(bytes));
+        let document = serde_json::from_slice(bytes);
+        (named.join().expect("hashing does not panic"), document)
+    })
+}
+
+#[cfg(target_family = "wasm")]
+fn name_and_parse(bytes: &[u8]) -> (String, serde_json::Result<Value>) {
+    (ni_name(bytes), serde_json::from_slice(bytes))
+}
+
 pub fn convert(bytes: &[u8], adapter: &dyn Adapter) -> Result<Converted, String> {
     let mut timings = Vec::new();
     let mut clock = Instant::now();
@@ -58,11 +73,9 @@ pub fn convert(bytes: &[u8], adapter: &dyn Adapter) -> Result<Converted, String>
         *clock = Instant::now();
     };
 
-    let named = ni_name(bytes);
-    lap("hash the document", &mut clock);
-    let document: Value = serde_json::from_slice(bytes)
-        .map_err(|error| format!("the document is not JSON: {error}"))?;
-    lap("parse", &mut clock);
+    let (named, document) = name_and_parse(bytes);
+    let document = document.map_err(|error| format!("the document is not JSON: {error}"))?;
+    lap("hash and parse", &mut clock);
     if !adapter.accepts(&document) {
         return Err("the adapter does not read this document".to_owned());
     }

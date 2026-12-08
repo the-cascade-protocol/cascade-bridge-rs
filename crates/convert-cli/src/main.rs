@@ -4,6 +4,11 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
 
+/// The document becomes a tree of many small pieces; this allocator makes and frees them in
+/// about half the time of the system's.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 const USAGE: &str =
     "usage: cascade-convert <tables folder> <document> [--out <file.nt>] [--findings <file.tsv>]";
 
