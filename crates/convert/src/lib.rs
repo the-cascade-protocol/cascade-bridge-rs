@@ -15,13 +15,13 @@ pub mod vectors;
 pub mod xml;
 
 pub use codes::{exact_matches, matched_notations, notations, CodeSystems};
-pub use convert::{accepts, convert, Converted};
+pub use convert::{accepts, convert, convert_asking, Asked, Converted, NotCarried};
 pub use facts::{normalised_base_url, Facts, Supplied};
 pub use naming::{ni_name, record_name};
 pub use numbers::parse;
 pub use path::{literal, Path};
 pub use rule::{
-    Adapter, Ctx, Finding, Held, Index, Object, Out, Record, Release, Rule, Source, Subject,
+    Adapter, Ctx, Finding, Held, Index, Object, Out, Reads, Record, Release, Rule, Source, Subject,
 };
 pub use table::{Make, On, Params, Row, Table};
 pub use term::Term;

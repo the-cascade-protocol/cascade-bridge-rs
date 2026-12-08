@@ -1,7 +1,7 @@
 //! The rules every adapter shares. Each is a name, one sentence and its vectors.
 
 use crate::path::literal;
-use crate::rule::{Ctx, Object, Out, Rule, Subject};
+use crate::rule::{Ctx, Object, Out, Reads, Rule, Subject};
 use crate::table::{Make, Params};
 use crate::term::{self, Term};
 use oxsdatatypes::DateTime;
@@ -179,6 +179,10 @@ impl AmountAndUnit {
 }
 
 impl Rule for AmountAndUnit {
+    fn reads(&self) -> Reads<'_> {
+        Reads::Members(&["value", "unit"])
+    }
+
     fn apply<'t>(&'t self, value: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
         let Some(amount) = member(value, "value").and_then(as_text) else {
             return;
@@ -218,6 +222,10 @@ impl IriInSystems {
 }
 
 impl Rule for IriInSystems {
+    fn reads(&self) -> Reads<'_> {
+        Reads::Members(&["system", "code"])
+    }
+
     fn apply<'t>(&'t self, value: &Value, pointer: &str, ctx: &Ctx, out: &mut Out<'_, 't>) {
         let system = member(value, "system");
         let Some(code) = member(value, "code") else {
@@ -252,6 +260,10 @@ impl CodingNotCarried {
 }
 
 impl Rule for CodingNotCarried {
+    fn reads(&self) -> Reads<'_> {
+        Reads::Nothing
+    }
+
     fn apply<'t>(&'t self, value: &Value, pointer: &str, _: &Ctx, out: &mut Out<'_, 't>) {
         for name in ["code", "system"] {
             if let Some(held) = member(value, name) {
@@ -277,6 +289,10 @@ impl Label {
 }
 
 impl Rule for Label {
+    fn reads(&self) -> Reads<'_> {
+        Reads::Members(&["text", "coding/display"])
+    }
+
     fn apply<'t>(&'t self, value: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
         let label = member(value, "text").or_else(|| {
             items(member(value, "coding"))
@@ -418,6 +434,10 @@ impl NotADate {
 }
 
 impl Rule for NotADate {
+    fn reads(&self) -> Reads<'_> {
+        Reads::Nothing
+    }
+
     fn apply<'t>(&'t self, value: &Value, pointer: &str, _: &Ctx, out: &mut Out<'_, 't>) {
         if value.as_str().and_then(read_date).is_none() {
             if let Some(written) = literal(value) {
@@ -649,6 +669,10 @@ impl Coding {
 }
 
 impl Rule for Coding {
+    fn reads(&self) -> Reads<'_> {
+        Reads::Members(&["system", "code"])
+    }
+
     fn apply<'t>(&'t self, value: &Value, pointer: &str, ctx: &Ctx, out: &mut Out<'_, 't>) {
         let system = member(value, "system");
         let code = member(value, "code");
@@ -724,6 +748,10 @@ impl CodeInSystem {
 }
 
 impl Rule for CodeInSystem {
+    fn reads(&self) -> Reads<'_> {
+        Reads::Members(&["system", "code"])
+    }
+
     fn apply<'t>(&'t self, value: &Value, pointer: &str, _: &Ctx, out: &mut Out<'_, 't>) {
         let Some(code) = member(value, "code").and_then(literal) else {
             return;
@@ -794,6 +822,10 @@ impl AbsentReason {
 }
 
 impl Rule for AbsentReason {
+    fn reads(&self) -> Reads<'_> {
+        Reads::Members(&["extension", "coding/system", "coding/code"])
+    }
+
     fn apply<'t>(&'t self, value: &Value, pointer: &str, ctx: &Ctx, out: &mut Out<'_, 't>) {
         let codings = items(member(value, "coding"));
         let both = |coding: &Value| match read_coding(coding, ctx) {
@@ -867,6 +899,10 @@ impl NotCarried {
 }
 
 impl Rule for NotCarried {
+    fn reads(&self) -> Reads<'_> {
+        Reads::Nothing
+    }
+
     fn apply<'t>(&'t self, value: &Value, pointer: &str, ctx: &Ctx, out: &mut Out<'_, 't>) {
         if self
             .beside
@@ -901,6 +937,10 @@ impl NotBuilt {
 }
 
 impl Rule for NotBuilt {
+    fn reads(&self) -> Reads<'_> {
+        Reads::Nothing
+    }
+
     fn apply<'t>(&'t self, _: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
         out.not_built(&self.what);
     }

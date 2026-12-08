@@ -21,6 +21,10 @@ struct TableFile {
     #[serde(default)]
     from: BTreeMap<String, String>,
     becomes: Option<String>,
+    /// What the adapter reads of a resource to tell that it is of this kind: paths of member
+    /// names.
+    #[serde(default)]
+    told_by: Vec<String>,
     /// A kind of record that has only its own rows, none of those every kind has.
     #[serde(default)]
     alone: bool,
@@ -77,6 +81,9 @@ pub struct Table {
     pub class: Option<String>,
     /// Whether the kind has only its own rows, none of those every kind has.
     pub alone: bool,
+    /// What the adapter reads of a resource to tell that it is of this kind: paths of member
+    /// names. The kind carries them.
+    pub told_by: Vec<String>,
     pub rows: Vec<Row>,
 }
 
@@ -84,6 +91,9 @@ pub struct Row {
     /// Where the row reads: the first of these that reaches a value.
     pub paths: Vec<Path>,
     pub on: On,
+    /// Whether the row only reports what it reads: it names a gap and no predicate. Such a row
+    /// carries nothing.
+    pub reports_only: bool,
     /// The row's rule, holding what the row gave it.
     pub rule: Box<dyn Rule>,
 }
@@ -198,6 +208,7 @@ impl RowFile {
         Ok(Row {
             paths,
             on: self.on,
+            reports_only: self.predicate.is_none() && self.gap.is_some(),
             rule: made,
         })
     }
@@ -229,6 +240,7 @@ impl Table {
                     when: file.from.get("when").cloned(),
                     class: file.becomes.as_deref().map(|name| expand(name, prefixes)),
                     alone: file.alone,
+                    told_by: file.told_by.clone(),
                     rows: file
                         .rows
                         .iter()

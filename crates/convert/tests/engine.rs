@@ -4,7 +4,8 @@
 
 use cascade_convert::rules::shared;
 use cascade_convert::{
-    convert, ni_name, Adapter, CodeSystems, Index, Record, Release, Source, Supplied, Table,
+    convert, convert_asking, ni_name, Adapter, Asked, CodeSystems, Index, NotCarried, Record,
+    Release, Source, Supplied, Table,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -58,6 +59,14 @@ impl Adapter for Small {
             })
         });
         (records.collect(), Index::default())
+    }
+
+    fn reads(&self) -> &[&str] {
+        &["kind", "served"]
+    }
+
+    fn called_by(&self) -> &[(&str, &str)] {
+        &[("extra", "url")]
     }
 
     fn tables(&self) -> &[Table] {
@@ -357,4 +366,136 @@ fn a_kind_with_no_class_is_no_record_and_its_rows_only_report() {
         })
         .collect();
     assert_eq!(reported, [("urn:example#notARecord", "/items/0", "/name")]);
+}
+
+const LABELLED: &str = "
+kind: Labelled
+from: { resourceType: labelled }
+becomes: ex:Labelled
+rows:
+  - { path: $.what, predicate: ex:label, rule: label }
+";
+
+/// The places of a document's items no row carries.
+fn not_carried(adapter: &Small, items: Value) -> Vec<(String, usize, String)> {
+    let document = json!({ "items": items }).to_string();
+    let asked = Asked { not_carried: true };
+    convert_asking(document.as_bytes(), adapter, None, asked)
+        .unwrap()
+        .not_carried
+        .into_iter()
+        .map(
+            |NotCarried {
+                 place,
+                 count,
+                 first,
+             }| (place, count, first),
+        )
+        .collect()
+}
+
+#[test]
+fn a_member_no_row_reads_is_not_carried_by_its_kind_and_member_names() {
+    let adapter = Small::of(&[THING, ALL]);
+    let items = json!([{ "kind": "thing", "id": "1", "name": "A", "colour": "red" }]);
+    assert_eq!(
+        not_carried(&adapter, items),
+        [("thing/colour".to_owned(), 1, "/items/0/colour".to_owned())]
+    );
+}
+
+#[test]
+fn a_list_no_row_reads_counts_each_of_its_values_and_is_addressed_by_its_first() {
+    let adapter = Small::of(&[THING, ALL]);
+    let items = json!([{ "kind": "thing", "parts": [{ "size": 1 }, { "size": 2 }] }]);
+    assert_eq!(
+        not_carried(&adapter, items),
+        [("thing/parts".to_owned(), 2, "/items/0/parts/0".to_owned())]
+    );
+}
+
+#[test]
+fn a_place_in_several_records_is_one_row_counting_them_all_addressed_by_the_first() {
+    let adapter = Small::of(&[THING, ALL]);
+    let items = json!([
+        { "kind": "thing", "name": "A" },
+        { "kind": "thing", "colour": "red" },
+        { "kind": "thing", "colour": "blue" },
+    ]);
+    assert_eq!(
+        not_carried(&adapter, items),
+        [("thing/colour".to_owned(), 2, "/items/1/colour".to_owned())]
+    );
+}
+
+#[test]
+fn a_rule_that_names_what_it_reads_leaves_the_rest_of_its_value_not_carried() {
+    let adapter = Small::of(&[LABELLED]);
+    let what = json!({ "text": "A", "coding": [
+        { "display": "a" },
+        { "display": "b", "version": "2" },
+    ] });
+    assert_eq!(
+        not_carried(&adapter, json!([{ "kind": "labelled", "what": what }])),
+        [(
+            "labelled/what/coding/version".to_owned(),
+            1,
+            "/items/0/what/coding/1/version".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn a_row_that_names_a_gap_and_no_predicate_carries_nothing() {
+    let adapter = Small::of(&[REPORTED]);
+    assert_eq!(
+        not_carried(&adapter, json!([{ "kind": "reported", "name": "A" }])),
+        [("reported/name".to_owned(), 1, "/items/0/name".to_owned())]
+    );
+}
+
+#[test]
+fn what_tells_a_kind_is_carried_and_the_rest_beside_it_is_not() {
+    let told = "
+kind: Told
+from: { resourceType: told }
+becomes: ex:Told
+told_by: [shape/code]
+rows: []
+";
+    let adapter = Small::of(&[told]);
+    let shape = json!({ "code": "round", "label": "Round" });
+    assert_eq!(
+        not_carried(&adapter, json!([{ "kind": "told", "shape": shape }])),
+        [(
+            "told/shape/label".to_owned(),
+            1,
+            "/items/0/shape/label".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn an_item_of_a_list_the_adapter_names_is_called_by_its_own_text_where_it_has_it() {
+    let adapter = Small::of(&[THING]);
+    let extra = json!([{ "url": "urn:example:extra", "value": 1 }, { "value": 2 }]);
+    assert_eq!(
+        not_carried(&adapter, json!([{ "kind": "thing", "extra": extra }])),
+        [
+            ("thing/extra".to_owned(), 1, "/items/0/extra/1".to_owned()),
+            (
+                "urn:example:extra".to_owned(),
+                1,
+                "/items/0/extra/0".to_owned()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn what_no_row_carries_is_worked_out_only_where_it_is_asked() {
+    let adapter = Small::of(&[THING, ALL]);
+    let document = json!({ "items": [{ "kind": "thing", "colour": "red" }] }).to_string();
+    let converted = convert(document.as_bytes(), &adapter, None).unwrap();
+    assert_eq!(converted.not_carried, []);
 }

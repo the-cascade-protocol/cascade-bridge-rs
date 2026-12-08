@@ -1,11 +1,11 @@
 use crate::facts::{stable, Facts, Supplied};
 use crate::naming::ni_name;
 use crate::numbers;
-use crate::rule::{Adapter, Ctx, Finding, Object, Out, Source, Statement, Subject};
+use crate::rule::{Adapter, Ctx, Finding, Object, Out, Reads, Source, Statement, Subject};
 use crate::term;
 use crate::xml;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write;
 use std::time::Duration;
 use web_time::Instant;
@@ -16,12 +16,31 @@ const SPECIALIZATION_OF: &str = "http://www.w3.org/ns/prov#specializationOf";
 /// What a version is written as while its content is hashed.
 const THIS_VERSION: &str = "urn:cascade:this-version";
 
+/// A place of the document no row carries: the kind of record it is in and the member names
+/// down to it, how many values stand there, and where the first of them is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotCarried {
+    pub place: String,
+    pub count: usize,
+    /// A JSON Pointer from the document's top, or for an XML document, XPath.
+    pub first: String,
+}
+
+/// What a caller asks of a conversion beside the graph.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Asked {
+    /// The places of the document no row carries.
+    pub not_carried: bool,
+}
+
 pub struct Converted {
     /// The graph as N-Triples.
     pub graph: String,
     pub triples: usize,
     pub findings: Vec<Finding>,
     pub records: usize,
+    /// The places of the document no row carries, by place, where the caller asked.
+    pub not_carried: Vec<NotCarried>,
     /// Behaviour not built yet that the document called for, and how often.
     pub not_built: BTreeMap<String, usize>,
     pub timings: Vec<(&'static str, Duration)>,
@@ -172,11 +191,147 @@ const SOFTWARE: &str = "Cascade Convert";
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 const PAV_VERSION: &str = "http://purl.org/pav/version";
 
+/// A JSON Pointer without the places of its steps in their lists: the member names alone.
+fn member_names(pointer: &str) -> String {
+    let mut names = String::new();
+    for step in pointer.split('/').skip(1) {
+        if step.parse::<usize>().is_err() {
+            names.push('/');
+            names.push_str(step);
+        }
+    }
+    names
+}
+
+/// A place nothing carried: a member, by the names down to it from its resource, or an item
+/// of a list that is called after its own text.
+enum Left<'a> {
+    Member(&'a str),
+    Called(&'a str),
+}
+
+/// What the rows read of one record's resource, by member names.
+#[derive(Default)]
+struct Carried {
+    /// Read whole.
+    whole: HashSet<String>,
+    /// Above something read.
+    passed: HashSet<String>,
+}
+
+impl Carried {
+    fn clear(&mut self) {
+        self.whole.clear();
+        self.passed.clear();
+    }
+
+    /// A value a row reached at `pointer`, of which its rule reads `reads`.
+    fn read(&mut self, pointer: &str, reads: Reads) {
+        let names = member_names(pointer);
+        match reads {
+            Reads::Whole => self.whole(names),
+            Reads::Members(members) => {
+                for member in members {
+                    self.whole(format!("{names}/{member}"));
+                }
+            }
+            Reads::Nothing => {}
+        }
+    }
+
+    /// The record's resource itself is never read whole.
+    fn whole(&mut self, names: String) {
+        if names.is_empty() {
+            return;
+        }
+        for (at, _) in names.match_indices('/').skip(1) {
+            self.passed.insert(names[..at].to_owned());
+        }
+        self.whole.insert(names);
+    }
+
+    /// Calls `found` with each member below `value` that nothing read, by its member names
+    /// and its pointer, and how many values it holds.
+    fn left(
+        &self,
+        value: &Value,
+        called_by: &[(&str, &str)],
+        names: &mut String,
+        pointer: &mut String,
+        found: &mut dyn FnMut(Left<'_>, &str, usize),
+    ) {
+        match value {
+            Value::Object(members) => {
+                for (name, member) in members {
+                    let (names_before, pointer_before) = (names.len(), pointer.len());
+                    names.extend(["/", name]);
+                    pointer.push('/');
+                    pointer.push_str(&name.replace('~', "~0").replace('/', "~1"));
+                    if self.whole.contains(names.as_str()) {
+                    } else if self.passed.contains(names.as_str()) {
+                        self.left(member, called_by, names, pointer, found);
+                    } else {
+                        let key = called_by
+                            .iter()
+                            .find(|(list, _)| list == name)
+                            .map(|(_, key)| *key);
+                        let mut unnamed = None;
+                        let mut count = 0;
+                        let listed = match member {
+                            Value::Array(items) => items.as_slice(),
+                            one => std::slice::from_ref(one),
+                        };
+                        for (at, item) in listed.iter().enumerate() {
+                            let listed = if member.is_array() {
+                                format!("{pointer}/{at}")
+                            } else {
+                                pointer.clone()
+                            };
+                            let called = key.and_then(|key| item.get(key)).and_then(Value::as_str);
+                            match called {
+                                Some(called) => found(Left::Called(called), &listed, 1),
+                                None => {
+                                    unnamed.get_or_insert(listed);
+                                    count += 1;
+                                }
+                            }
+                        }
+                        if let Some(first) = unnamed {
+                            found(Left::Member(names), &first, count);
+                        }
+                    }
+                    names.truncate(names_before);
+                    pointer.truncate(pointer_before);
+                }
+            }
+            Value::Array(items) => {
+                for (at, item) in items.iter().enumerate() {
+                    let before = pointer.len();
+                    write!(pointer, "/{at}").expect("a String takes any text");
+                    self.left(item, called_by, names, pointer, found);
+                    pointer.truncate(before);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Converts one document. `facts` is what the caller says of it beside its octets.
 pub fn convert(
     bytes: &[u8],
     adapter: &dyn Adapter,
     facts: Option<Supplied<'_>>,
+) -> Result<Converted, String> {
+    convert_asking(bytes, adapter, facts, Asked::default())
+}
+
+/// Converts one document, with what the caller asks beside the graph.
+pub fn convert_asking(
+    bytes: &[u8],
+    adapter: &dyn Adapter,
+    facts: Option<Supplied<'_>>,
+    asked: Asked,
 ) -> Result<Converted, String> {
     let mut timings = Vec::new();
     let mut clock = Instant::now();
@@ -220,9 +375,14 @@ pub fn convert(
     let mut written = 0;
     let mut findings = Vec::new();
     let mut statements: Vec<Statement> = Vec::new();
+    let mut carried = Carried::default();
+    let mut said_carried: Vec<String> = Vec::new();
+    let mut left: BTreeMap<String, (usize, String)> = BTreeMap::new();
     for record in &records {
         let table = &tables[record.table];
         statements.clear();
+        carried.clear();
+        said_carried.clear();
         let ctx = Ctx {
             record,
             index: &index,
@@ -242,10 +402,43 @@ pub fn convert(
                 not_built: &mut not_built,
                 record,
                 on: row.on,
+                carried: &mut said_carried,
             };
             row.read(record.resource, &mut |value, pointer| {
+                if asked.not_carried && !row.reports_only {
+                    carried.read(pointer, row.rule.reads());
+                }
                 row.rule.apply(value, pointer, &ctx, &mut out)
             });
+        }
+        if asked.not_carried {
+            for pointer in said_carried.drain(..) {
+                carried.whole(member_names(&pointer));
+            }
+            for read in adapter.reads() {
+                carried.whole(format!("/{read}"));
+            }
+            for read in &table.told_by {
+                carried.whole(format!("/{read}"));
+            }
+            let kind = table.resource_type.as_deref().unwrap_or(&table.kind);
+            let from = format!("{}{}", record.selector, record.step);
+            carried.left(
+                record.resource,
+                adapter.called_by(),
+                &mut String::new(),
+                &mut String::new(),
+                &mut |place, pointer, count| {
+                    let place = match place {
+                        Left::Member(names) => format!("{kind}{names}"),
+                        Left::Called(called) => called.to_owned(),
+                    };
+                    let place = left
+                        .entry(place)
+                        .or_insert_with(|| (0, format!("{from}{pointer}")));
+                    place.0 += count;
+                },
+            );
         }
         let Some(class) = table.class.as_deref() else {
             continue;
@@ -350,10 +543,30 @@ pub fn convert(
             finding.at = xml::xpath_within(&finding.at, namespaces);
         }
     }
+    if asked.not_carried {
+        adapter.left_beside_records(&document, &index, &mut |place, pointer| {
+            let place = left
+                .entry(place.to_owned())
+                .or_insert_with(|| (0, pointer.to_owned()));
+            place.0 += 1;
+        });
+    }
+    let not_carried = left
+        .into_iter()
+        .map(|(place, (count, first))| NotCarried {
+            place,
+            count,
+            first: match namespaces {
+                Some(namespaces) => xml::xpath(&first, namespaces),
+                None => first,
+            },
+        })
+        .collect();
     Ok(Converted {
         graph,
         triples,
         findings,
+        not_carried,
         records: written,
         not_built,
         timings,

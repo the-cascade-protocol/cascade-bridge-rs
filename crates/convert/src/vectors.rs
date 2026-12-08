@@ -136,6 +136,7 @@ pub fn run(
             not_built: &mut not_built,
             record: &record,
             on: row.on,
+            carried: &mut Vec::new(),
         };
         row.read(&given, &mut |value, pointer| {
             row.rule.apply(value, pointer, &ctx, &mut out)

@@ -179,6 +179,8 @@ pub struct Out<'o, 't> {
     pub(crate) not_built: &'o mut BTreeMap<String, usize>,
     pub(crate) record: &'o Record<'o>,
     pub(crate) on: On,
+    /// Where the rule said it read, each a JSON Pointer from the record's resource.
+    pub(crate) carried: &'o mut Vec<String>,
 }
 
 impl<'t> Out<'_, 't> {
@@ -220,6 +222,13 @@ impl<'t> Out<'_, 't> {
         });
     }
 
+    /// Says the rule read what stands at `pointer`, from the record's resource, and everything
+    /// in it: for a place a rule reads that is not below the value its row gave it, and so is
+    /// not one its `reads` can name.
+    pub fn carried(&mut self, pointer: &str) {
+        self.carried.push(pointer.to_owned());
+    }
+
     /// Behaviour of today's adapter this converter does not have yet, counted so that a run says so.
     pub fn not_built(&mut self, what: &str) {
         *self.not_built.entry(what.to_owned()).or_default() += 1;
@@ -230,6 +239,24 @@ impl<'t> Out<'_, 't> {
 pub trait Rule: Sync {
     /// Reads `value`, which stands at `pointer` from the record's resource.
     fn apply<'t>(&'t self, value: &Value, pointer: &str, ctx: &Ctx, out: &mut Out<'_, 't>);
+
+    /// What the rule reads of the value its row gives it, which a document's places no row
+    /// carries are worked out from: the whole value, unless the rule says otherwise.
+    fn reads(&self) -> Reads<'_> {
+        Reads::Whole
+    }
+}
+
+/// What a rule reads of the value its row gives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reads<'a> {
+    /// The value and everything in it. The record's resource itself is never read whole: a
+    /// rule given it reads what it says with `Out::carried`.
+    Whole,
+    /// These of its members, each a path of member names joined by `/`, and everything in each.
+    Members(&'a [&'a str]),
+    /// Nothing: the rule only reports the value.
+    Nothing,
 }
 
 pub trait Adapter {
@@ -246,6 +273,27 @@ pub trait Adapter {
     /// written with. None where the source is JSON.
     fn xml(&self) -> Option<&'static crate::xml::Namespaces> {
         None
+    }
+    /// What the adapter itself reads of every record's resource, to find it and name it: paths
+    /// of member names, as `Reads::Members` gives them.
+    fn reads(&self) -> &[&str] {
+        &[]
+    }
+    /// The lists whose items a place nothing carries is called after, one by one: the name of
+    /// the list's member, and the member of an item whose text the place is called. FHIR's
+    /// `("extension", "url")` calls an extension nothing carries by its URL.
+    fn called_by(&self) -> &[(&str, &str)] {
+        &[]
+    }
+    /// Calls `found` with each place of the document outside every record that the adapter
+    /// does not read, by what the place is called and its JSON Pointer from the document's top:
+    /// a resource of a kind with no table, a member of what wraps the records.
+    fn left_beside_records(
+        &self,
+        _document: &Value,
+        _index: &Index,
+        _found: &mut dyn FnMut(&str, &str),
+    ) {
     }
     /// The adapter's tables, one of the kind `all` for every record.
     fn tables(&self) -> &[Table];
