@@ -92,10 +92,10 @@ impl Facts {
     }
 
     /// The facts as lines of N-Triples, said of the document and the import by their names.
-    pub(crate) fn written(&self, document: &str, import: &BlankNode, into: &mut String) -> usize {
+    pub(crate) fn written(&self, document: &str, import: &str, into: &mut String) -> usize {
         let in_place = |term: &str| match term {
             THIS_DOCUMENT => Some(format!("<{document}>")),
-            THIS_IMPORT => Some(import.to_string()),
+            THIS_IMPORT => Some(import.to_owned()),
             _ => None,
         };
         for fact in &self.triples {

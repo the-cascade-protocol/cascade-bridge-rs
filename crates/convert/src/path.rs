@@ -32,3 +32,8 @@ pub fn literal(value: &Value) -> Option<Term> {
         _ => None,
     }
 }
+
+/// A member's name as a step of a JSON Pointer (RFC 6901): `~` written `~0` and `/` written `~1`.
+pub(crate) fn pointer_step(name: &str) -> String {
+    name.replace('~', "~0").replace('/', "~1")
+}

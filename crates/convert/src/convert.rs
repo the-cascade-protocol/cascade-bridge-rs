@@ -1,7 +1,8 @@
 use crate::facts::{stable, Facts, Supplied};
 use crate::naming::ni_name;
 use crate::numbers;
-use crate::rule::{Adapter, Ctx, Finding, Object, Out, Reads, Source, Statement, Subject};
+use crate::rule::{Adapter, Ctx, Finding, Object, Out, Reads, Record, Source, Statement, Subject};
+use crate::table::{Row, Table};
 use crate::term;
 use crate::xml;
 use serde_json::Value;
@@ -11,12 +12,22 @@ use std::time::Duration;
 use web_time::Instant;
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+const RDF_VALUE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#value";
+const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
+const PAV_VERSION: &str = "http://purl.org/pav/version";
+const PROV: &str = "http://www.w3.org/ns/prov#";
+const OA: &str = "http://www.w3.org/ns/oa#";
+const ARRIVED_AS: &str = "https://ns.cascadeprotocol.org/bridge/v1-draft#arrivedAs";
+/// What this software is named by in what it writes.
+const SOFTWARE: &str = "Cascade Convert";
 const SOURCE_URL: &str = "https://ns.cascadeprotocol.org/cascade#sourceUrl";
 const SPECIALIZATION_OF: &str = "http://www.w3.org/ns/prov#specializationOf";
 /// What a version is written as while its content is hashed.
 const THIS_VERSION: &str = "urn:cascade:this-version";
 /// The gap of a version of a record that a document states and the graph does not hold.
 const VERSION_NOT_KEPT: &str = "https://ns.cascadeprotocol.org/bridge/v1-draft#versionNotKept";
+/// The gap of a record that is carried, but not wholly.
+const CARRIED_WITH_LOSS: &str = "https://ns.cascadeprotocol.org/bridge/v1-draft#carriedWithLoss";
 
 /// A place of the document no row carries: the kind of record it is in and the member names
 /// down to it, how many values stand there, and where the first of them is.
@@ -51,14 +62,33 @@ pub struct Converted {
     pub timings: Vec<(&'static str, Duration)>,
 }
 
-/// The version of a record the graph holds so far: whose it is, its name, and the octets and
-/// the triples of the graph that are its.
+/// Lines of N-Triples, counted as they are written.
+#[derive(Default)]
+struct Lines {
+    text: String,
+    count: usize,
+}
+
+impl Lines {
+    fn statement(&mut self, statement: &Statement, names: &Names) {
+        statement.write(names, &mut self.text);
+        self.count += 1;
+    }
+
+    /// One line: the subject and the object as N-Triples writes them, the predicate an IRI.
+    fn line(&mut self, subject: &str, predicate: &str, object: &str) {
+        self.text
+            .extend([subject, " <", predicate, "> ", object, " .\n"]);
+        self.count += 1;
+    }
+}
+
+/// The version of a record the graph holds so far: whose it is, its name, and which of the
+/// records written so far it is.
 struct Kept<'r, 'd> {
-    record: &'r crate::rule::Record<'d>,
+    record: &'r Record<'d>,
     version: String,
-    from: usize,
-    to: usize,
-    triples: usize,
+    at: usize,
 }
 
 pub(crate) struct Names<'a> {
@@ -103,26 +133,18 @@ impl Statement<'_> {
     }
 }
 
-/// The document's name and its tree. Where there are threads, it is hashed while it is parsed.
-#[cfg(not(target_family = "wasm"))]
-fn name_and_parse(bytes: &[u8]) -> (String, serde_json::Result<Value>) {
-    std::thread::scope(|scope| {
-        let beside = scope.spawn(|| (ni_name(bytes), numbers::exponents(bytes)));
-        let mut document = serde_json::from_slice(bytes);
-        let (named, written) = beside.join().expect("hashing does not panic");
-        if let Ok(document) = &mut document {
-            numbers::restore(document, &written);
-        }
-        (named, document)
-    })
+/// The document's name and its tree.
+fn name_and_parse(bytes: &[u8], adapter: &dyn Adapter) -> Result<(String, Value), String> {
+    let document = match adapter.xml() {
+        None => numbers::parse(bytes).map_err(|error| format!("the document is not JSON: {error}")),
+        Some(namespaces) => xml::parse(bytes, namespaces, adapter.prose())
+            .map_err(|error| format!("the document is not XML: {error}")),
+    }?;
+    Ok((ni_name(bytes), document))
 }
 
-#[cfg(target_family = "wasm")]
-fn name_and_parse(bytes: &[u8]) -> (String, serde_json::Result<Value>) {
-    (ni_name(bytes), numbers::parse(bytes))
-}
-
-/// Whether an adapter reads a document: it is JSON, and of the adapter's format.
+/// Whether an adapter reads a document: it is JSON or XML, as the adapter reads, and of the
+/// adapter's format.
 pub fn accepts(bytes: &[u8], adapter: &dyn Adapter) -> bool {
     match adapter.xml() {
         None => serde_json::from_slice(bytes).is_ok_and(|document| adapter.accepts(&document)),
@@ -139,71 +161,43 @@ fn described(
     document: &str,
     import: &str,
     facts: &Facts,
-    graph: &mut String,
-) -> usize {
-    let mut said = facts.written(document, &stable(&[document, "import"]), graph);
-    let association = stable(&[document, "association"]);
-    let plan = stable(&[document, "http://www.w3.org/ns/prov#Plan"]);
-    let agent = stable(&[document, "http://www.w3.org/ns/prov#SoftwareAgent"]);
+    graph: &mut Lines,
+) {
+    graph.count += facts.written(document, import, &mut graph.text);
+    let node = |role: &str| stable(&[document, role]).to_string();
+    let association = node("association");
+    let plan = node("http://www.w3.org/ns/prov#Plan");
+    let agent = node("http://www.w3.org/ns/prov#SoftwareAgent");
     let release = adapter.release();
-    let mut line = |subject: &str, predicate: &str, object: String| {
-        graph.push_str(&format!("{subject} <{predicate}> {object} .\n"));
-        said += 1;
-    };
     let text = |text: &str| term::text(text).to_string();
-    line(
-        &format!("<{document}>"),
-        RDF_TYPE,
-        "<http://www.w3.org/ns/prov#Entity>".to_owned(),
-    );
-    line(
-        import,
-        RDF_TYPE,
-        "<http://www.w3.org/ns/prov#Activity>".to_owned(),
-    );
-    line(
-        import,
-        "http://www.w3.org/ns/prov#used",
-        format!("<{document}>"),
-    );
-    line(
-        import,
-        "http://www.w3.org/ns/prov#qualifiedAssociation",
-        association.to_string(),
-    );
-    let association = association.to_string();
-    let (plan, agent) = (plan.to_string(), agent.to_string());
-    line(
-        &association,
-        "http://www.w3.org/ns/prov#hadPlan",
-        plan.clone(),
-    );
-    line(
-        &plan,
-        RDF_TYPE,
-        "<http://www.w3.org/ns/prov#Plan>".to_owned(),
-    );
-    line(&plan, RDFS_LABEL, text(&release.label));
-    line(&plan, PAV_VERSION, text(&release.version));
-    line(
-        &association,
-        "http://www.w3.org/ns/prov#agent",
-        agent.clone(),
-    );
-    line(
-        &agent,
-        RDF_TYPE,
-        "<http://www.w3.org/ns/prov#SoftwareAgent>".to_owned(),
-    );
-    line(&agent, RDFS_LABEL, text(SOFTWARE));
-    line(&agent, PAV_VERSION, text(env!("CARGO_PKG_VERSION")));
-    said
+    let prov = |name: &str| format!("{PROV}{name}");
+    let class = |name: &str| format!("<{PROV}{name}>");
+    let document = format!("<{document}>");
+    for (subject, predicate, object) in [
+        (document.as_str(), RDF_TYPE.to_owned(), class("Entity")),
+        (import, RDF_TYPE.to_owned(), class("Activity")),
+        (import, prov("used"), document.clone()),
+        (import, prov("qualifiedAssociation"), association.clone()),
+        (association.as_str(), prov("hadPlan"), plan.clone()),
+        (plan.as_str(), RDF_TYPE.to_owned(), class("Plan")),
+        (plan.as_str(), RDFS_LABEL.to_owned(), text(&release.label)),
+        (
+            plan.as_str(),
+            PAV_VERSION.to_owned(),
+            text(&release.version),
+        ),
+        (association.as_str(), prov("agent"), agent.clone()),
+        (agent.as_str(), RDF_TYPE.to_owned(), class("SoftwareAgent")),
+        (agent.as_str(), RDFS_LABEL.to_owned(), text(SOFTWARE)),
+        (
+            agent.as_str(),
+            PAV_VERSION.to_owned(),
+            text(env!("CARGO_PKG_VERSION")),
+        ),
+    ] {
+        graph.line(subject, &predicate, &object);
+    }
 }
-
-/// What this software is named by in what it writes.
-const SOFTWARE: &str = "Cascade Convert";
-const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
-const PAV_VERSION: &str = "http://purl.org/pav/version";
 
 /// A JSON Pointer without the places of its steps in their lists: the member names alone.
 fn member_names(pointer: &str) -> String {
@@ -219,7 +213,7 @@ fn member_names(pointer: &str) -> String {
 
 /// A place nothing carried: a member, by the names down to it from its resource, or an item
 /// of a list that is called after its own text.
-enum Left<'a> {
+enum Place<'a> {
     Member(&'a str),
     Called(&'a str),
 }
@@ -233,10 +227,53 @@ struct Carried {
     passed: HashSet<String>,
 }
 
+/// The places of a document no row carries, by place: how many values stand there, and where
+/// the first of them is, a JSON Pointer from the document's top.
+type Left = BTreeMap<String, (usize, String)>;
+
 impl Carried {
     fn clear(&mut self) {
         self.whole.clear();
         self.passed.clear();
+    }
+
+    /// Adds to `left` each place of a record that neither its rows, nor what its rules said
+    /// they read, nor the adapter itself reads.
+    fn leaves(
+        &mut self,
+        said: &mut Vec<String>,
+        adapter: &dyn Adapter,
+        table: &Table,
+        record: &Record,
+        left: &mut Left,
+    ) {
+        for pointer in said.drain(..) {
+            self.whole(member_names(&pointer));
+        }
+        for read in adapter.reads().iter().copied() {
+            self.whole(format!("/{read}"));
+        }
+        for read in &table.told_by {
+            self.whole(format!("/{read}"));
+        }
+        let kind = table.resource_type.as_deref().unwrap_or(&table.kind);
+        let from = format!("{}{}", record.selector, record.step);
+        self.left(
+            record.resource,
+            adapter.called_by(),
+            &mut String::new(),
+            &mut String::new(),
+            &mut |place, pointer, count| {
+                let place = match place {
+                    Place::Member(names) => format!("{kind}{names}"),
+                    Place::Called(called) => called.to_owned(),
+                };
+                let place = left
+                    .entry(place)
+                    .or_insert_with(|| (0, format!("{from}{pointer}")));
+                place.0 += count;
+            },
+        );
     }
 
     /// A value a row reached at `pointer`, of which its rule reads `reads`.
@@ -272,7 +309,7 @@ impl Carried {
         called_by: &[(&str, &str)],
         names: &mut String,
         pointer: &mut String,
-        found: &mut dyn FnMut(Left<'_>, &str, usize),
+        found: &mut dyn FnMut(Place<'_>, &str, usize),
     ) {
         match value {
             Value::Object(members) => {
@@ -280,7 +317,7 @@ impl Carried {
                     let (names_before, pointer_before) = (names.len(), pointer.len());
                     names.extend(["/", name]);
                     pointer.push('/');
-                    pointer.push_str(&name.replace('~', "~0").replace('/', "~1"));
+                    pointer.push_str(&crate::path::pointer_step(name));
                     if self.whole.contains(names.as_str()) {
                     } else if self.passed.contains(names.as_str()) {
                         self.left(member, called_by, names, pointer, found);
@@ -303,7 +340,7 @@ impl Carried {
                             };
                             let called = key.and_then(|key| item.get(key)).and_then(Value::as_str);
                             match called {
-                                Some(called) => found(Left::Called(called), &listed, 1),
+                                Some(called) => found(Place::Called(called), &listed, 1),
                                 None => {
                                     unnamed.get_or_insert(listed);
                                     count += 1;
@@ -311,7 +348,7 @@ impl Carried {
                             }
                         }
                         if let Some(first) = unnamed {
-                            found(Left::Member(names), &first, count);
+                            found(Place::Member(names), &first, count);
                         }
                     }
                     names.truncate(names_before);
@@ -340,6 +377,150 @@ pub fn convert(
     convert_asking(bytes, adapter, facts, Asked::default())
 }
 
+/// Runs a record's rows: what they write goes to `statements` and what they refuse to
+/// `findings`. `carried`, where the caller asks what no row carries, takes what each row reads.
+fn run<'t>(
+    rows: impl Iterator<Item = &'t Row>,
+    ctx: &Ctx,
+    statements: &mut Vec<Statement<'t>>,
+    findings: &mut Vec<Finding>,
+    not_built: &mut BTreeMap<String, usize>,
+    said_carried: &mut Vec<String>,
+    mut carried: Option<&mut Carried>,
+) {
+    for row in rows {
+        let mut out = Out {
+            statements: &mut *statements,
+            findings: &mut *findings,
+            not_built: &mut *not_built,
+            record: ctx.record,
+            on: row.on,
+            carried: &mut *said_carried,
+        };
+        row.read(ctx.record.resource, &mut |value, pointer| {
+            if let Some(carried) = carried.as_deref_mut() {
+                if !row.reports_only {
+                    carried.read(pointer, row.rule.reads());
+                }
+            }
+            row.rule.apply(value, pointer, ctx, &mut out)
+        });
+    }
+}
+
+/// What every record is given beside what its rows write: its class, that its version is a
+/// version of it, and where the source serves it. An address that is no IRI is not written,
+/// and is a finding at the record.
+fn of_every_record<'t>(
+    record: &Record,
+    class: &'t str,
+    statements: &mut Vec<Statement<'t>>,
+    findings: &mut Vec<Finding>,
+) {
+    let mut say = |subject, predicate, object: &str| {
+        statements.push(Statement {
+            subject,
+            predicate,
+            object: term::iri(object).into(),
+        });
+    };
+    say(Subject::Record, RDF_TYPE, class);
+    say(Subject::Version, SPECIALIZATION_OF, &record.name);
+    match record.address.as_deref() {
+        Some(address) if term::is_iri(address) => say(Subject::Record, SOURCE_URL, address),
+        Some(address) => findings.push(Finding {
+            gap: CARRIED_WITH_LOSS.to_owned(),
+            record: record.selector.clone(),
+            at: record.step.clone(),
+            value: Some(term::text(address)),
+        }),
+        None => {}
+    }
+}
+
+/// A version is named by its content: each statement about it one line, the version written as
+/// a placeholder, the lines in order and each once. Gives the name, and the statements in that
+/// order.
+fn named_by_content<'s, 't>(
+    statements: &'s [Statement<'t>],
+    record: &Record,
+    document: &str,
+) -> (String, Vec<&'s Statement<'t>>) {
+    let unnamed = Names {
+        record: &record.name,
+        version: THIS_VERSION,
+        arrival: "",
+        document,
+        place: &record.place,
+    };
+    let mut content: Vec<(String, &Statement)> = statements
+        .iter()
+        .filter(|statement| statement.is_content())
+        .map(|statement| {
+            let mut line = String::new();
+            statement.write(&unnamed, &mut line);
+            (line, statement)
+        })
+        .collect();
+    content.sort_unstable_by(|one, other| one.0.cmp(&other.0));
+    content.dedup_by(|one, other| one.0 == other.0);
+    let hashed: String = content.iter().map(|(line, _)| line.as_str()).collect();
+    let content = content.into_iter().map(|(_, statement)| statement);
+    (ni_name(hashed.as_bytes()), content.collect())
+}
+
+/// A record's lines: what its rows wrote, its version's content, and how the version arrived,
+/// selected in the document by a JSON Pointer or, in an XML document, by XPath.
+fn arrived(
+    statements: &[Statement],
+    content: &[&Statement],
+    record: &Record,
+    version: &str,
+    document: &str,
+    import: &str,
+    namespaces: Option<&xml::Namespaces>,
+) -> Lines {
+    let arrival = stable(&[document, "arrival", version, &record.selector]).to_string();
+    let selector = stable(&[document, "selector", version, &record.place]).to_string();
+    let names = Names {
+        record: &record.name,
+        version,
+        arrival: &arrival,
+        document,
+        place: &record.place,
+    };
+    let mut lines = Lines::default();
+    let others = statements
+        .iter()
+        .filter(|statement| !statement.is_content());
+    for statement in others.chain(content.iter().copied()) {
+        lines.statement(statement, &names);
+    }
+    let document = format!("<{document}>");
+    lines.line(&arrival, ARRIVED_AS, &format!("<{version}>"));
+    lines.line(&arrival, &format!("{OA}hasSource"), &document);
+    lines.line(&arrival, &format!("{PROV}wasDerivedFrom"), &document);
+    lines.line(&arrival, &format!("{PROV}wasGeneratedBy"), import);
+    lines.line(&arrival, &format!("{OA}hasSelector"), &selector);
+    let place = match namespaces {
+        None => {
+            lines.line(&selector, RDF_TYPE, &format!("<{OA}FragmentSelector>"));
+            lines.line(
+                &selector,
+                "http://purl.org/dc/terms/conformsTo",
+                "<https://www.rfc-editor.org/rfc/rfc6901>",
+            );
+            record.place.clone()
+        }
+        Some(namespaces) => {
+            lines.line(&selector, RDF_TYPE, &format!("<{OA}XPathSelector>"));
+            xml::xpath(&record.place, namespaces)
+        }
+    };
+    lines.line(&selector, RDF_VALUE, &term::text(place).to_string());
+    lines
+}
+
 /// Converts one document, with what the caller asks beside the graph.
 pub fn convert_asking(
     bytes: &[u8],
@@ -354,20 +535,7 @@ pub fn convert_asking(
         *clock = Instant::now();
     };
 
-    let namespaces = adapter.xml();
-    let (named, document) = match namespaces {
-        None => {
-            let (named, document) = name_and_parse(bytes);
-            let document =
-                document.map_err(|error| format!("the document is not JSON: {error}"))?;
-            (named, document)
-        }
-        Some(namespaces) => (
-            ni_name(bytes),
-            xml::parse(bytes, namespaces, adapter.prose())
-                .map_err(|error| format!("the document is not XML: {error}"))?,
-        ),
-    };
+    let (named, document) = name_and_parse(bytes, adapter)?;
     lap("hash and parse", &mut clock);
     if !adapter.accepts(&document) {
         return Err("the adapter does not read this document".to_owned());
@@ -377,25 +545,36 @@ pub fn convert_asking(
         name: &named,
         facts: &facts,
     };
-    let import = stable(&[&named, "import"]).to_string();
     let mut not_built = BTreeMap::new();
     let (records, index) = adapter.records(&document, &source, &mut not_built);
+    if let Some(record) = records.iter().find(|record| !term::is_iri(&record.name)) {
+        return Err(format!(
+            "the adapter names the record at {} by what is no IRI",
+            record.place
+        ));
+    }
     lap("find the records", &mut clock);
 
+    let namespaces = adapter.xml();
     let tables = adapter.tables();
     let every = tables.iter().find(|table| table.kind == "all");
-    let mut graph = String::new();
-    let mut triples = 0;
-    let mut written = 0;
+    let import = stable(&[&named, "import"]).to_string();
     let mut findings = Vec::new();
     let mut statements: Vec<Statement> = Vec::new();
     let mut carried = Carried::default();
     let mut said_carried: Vec<String> = Vec::new();
-    let mut left: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    let mut left = Left::new();
     // A document's graph holds one version of a record. Where two of its records have one name,
     // the version whose name is least is kept, the first of them where they are the same, and
     // each other is a finding at its record, holding the kept version's name.
+    let mut written: Vec<Lines> = Vec::new();
     let mut kept: HashMap<&str, Kept> = HashMap::new();
+    let not_kept = |at: &Record, kept: &str| Finding {
+        gap: VERSION_NOT_KEPT.to_owned(),
+        record: at.selector.clone(),
+        at: at.step.clone(),
+        value: Some(term::iri(kept)),
+    };
     for record in &records {
         let table = &tables[record.table];
         statements.clear();
@@ -409,180 +588,64 @@ pub fn convert_asking(
         };
         // The rows every record has are not read for a kind that is no record.
         let shared = every.filter(|_| table.class.is_some() && !table.alone);
-        for row in shared
+        let rows = shared
             .into_iter()
             .flat_map(|table| &table.rows)
-            .chain(&table.rows)
-        {
-            let mut out = Out {
-                statements: &mut statements,
-                findings: &mut findings,
-                not_built: &mut not_built,
-                record,
-                on: row.on,
-                carried: &mut said_carried,
-            };
-            row.read(record.resource, &mut |value, pointer| {
-                if asked.not_carried && !row.reports_only {
-                    carried.read(pointer, row.rule.reads());
-                }
-                row.rule.apply(value, pointer, &ctx, &mut out)
-            });
-        }
+            .chain(&table.rows);
+        run(
+            rows,
+            &ctx,
+            &mut statements,
+            &mut findings,
+            &mut not_built,
+            &mut said_carried,
+            asked.not_carried.then_some(&mut carried),
+        );
         if asked.not_carried {
-            for pointer in said_carried.drain(..) {
-                carried.whole(member_names(&pointer));
-            }
-            for read in adapter.reads() {
-                carried.whole(format!("/{read}"));
-            }
-            for read in &table.told_by {
-                carried.whole(format!("/{read}"));
-            }
-            let kind = table.resource_type.as_deref().unwrap_or(&table.kind);
-            let from = format!("{}{}", record.selector, record.step);
-            carried.left(
-                record.resource,
-                adapter.called_by(),
-                &mut String::new(),
-                &mut String::new(),
-                &mut |place, pointer, count| {
-                    let place = match place {
-                        Left::Member(names) => format!("{kind}{names}"),
-                        Left::Called(called) => called.to_owned(),
-                    };
-                    let place = left
-                        .entry(place)
-                        .or_insert_with(|| (0, format!("{from}{pointer}")));
-                    place.0 += count;
-                },
-            );
+            carried.leaves(&mut said_carried, adapter, table, record, &mut left);
         }
         let Some(class) = table.class.as_deref() else {
             continue;
         };
-        statements.push(Statement {
-            subject: Subject::Record,
-            predicate: RDF_TYPE,
-            object: term::iri(class).into(),
-        });
-        statements.push(Statement {
-            subject: Subject::Version,
-            predicate: SPECIALIZATION_OF,
-            object: term::iri(record.name.as_str()).into(),
-        });
-        if let Some(address) = &record.address {
-            statements.push(Statement {
-                subject: Subject::Record,
-                predicate: SOURCE_URL,
-                object: term::iri(address.as_str()).into(),
-            });
-        }
-
-        // A version is named by its content: each statement one line, the version written as a
-        // placeholder, the lines in order and each once.
-        let unnamed = Names {
-            record: &record.name,
-            version: THIS_VERSION,
-            arrival: "",
-            document: &named,
-            place: &record.place,
-        };
-        let mut content: Vec<(String, &Statement)> = statements
-            .iter()
-            .filter(|statement| statement.is_content())
-            .map(|statement| {
-                let mut line = String::new();
-                statement.write(&unnamed, &mut line);
-                (line, statement)
-            })
-            .collect();
-        content.sort_unstable_by(|one, other| one.0.cmp(&other.0));
-        content.dedup_by(|one, other| one.0 == other.0);
-        let hashed: String = content.iter().map(|(line, _)| line.as_str()).collect();
-        let version = ni_name(hashed.as_bytes());
-        let not_kept = |at: &crate::rule::Record, kept: &str| Finding {
-            gap: VERSION_NOT_KEPT.to_owned(),
-            record: at.selector.clone(),
-            at: at.step.clone(),
-            value: Some(term::iri(kept)),
-        };
-        if let Some(earlier) = kept.remove(record.name.as_str()) {
+        of_every_record(record, class, &mut statements, &mut findings);
+        let (version, content) = named_by_content(&statements, record, &named);
+        if let Some(earlier) = kept.get(record.name.as_str()) {
             if earlier.version <= version {
                 findings.push(not_kept(record, &earlier.version));
-                kept.insert(record.name.as_str(), earlier);
                 continue;
             }
             findings.push(not_kept(earlier.record, &version));
-            graph.replace_range(earlier.from..earlier.to, "");
-            let cut = earlier.to - earlier.from;
-            triples -= earlier.triples;
-            written -= 1;
-            for other in kept.values_mut().filter(|other| other.from >= earlier.to) {
-                other.from -= cut;
-                other.to -= cut;
-            }
+            written[earlier.at] = Lines::default();
         }
-        written += 1;
-        let (from, triples_before) = (graph.len(), triples);
-
-        let arrival = stable(&[&named, "arrival", &version, &record.selector]).to_string();
-        let selector = stable(&[&named, "selector", &version, &record.place]).to_string();
-        let names = Names {
-            record: &record.name,
-            version: &version,
-            arrival: &arrival,
-            document: &named,
-            place: &record.place,
-        };
-        let others = statements
-            .iter()
-            .filter(|statement| !statement.is_content());
-        for statement in others.chain(content.iter().map(|(_, statement)| *statement)) {
-            statement.write(&names, &mut graph);
-            triples += 1;
-        }
-        graph.push_str(&format!(
-            "{arrival} <https://ns.cascadeprotocol.org/bridge/v1-draft#arrivedAs> <{version}> .\n\
-             {arrival} <http://www.w3.org/ns/oa#hasSource> <{named}> .\n\
-             {arrival} <http://www.w3.org/ns/prov#wasDerivedFrom> <{named}> .\n\
-             {arrival} <http://www.w3.org/ns/prov#wasGeneratedBy> {import} .\n\
-             {arrival} <http://www.w3.org/ns/oa#hasSelector> {selector} .\n"
-        ));
-        // A place in a JSON document is a JSON Pointer; in an XML document, XPath.
-        let place = match namespaces {
-            None => {
-                graph.push_str(&format!(
-                    "{selector} <{RDF_TYPE}> <http://www.w3.org/ns/oa#FragmentSelector> .\n\
-                     {selector} <http://purl.org/dc/terms/conformsTo> <https://www.rfc-editor.org/rfc/rfc6901> .\n"
-                ));
-                triples += 8;
-                record.place.clone()
-            }
-            Some(namespaces) => {
-                graph.push_str(&format!(
-                    "{selector} <{RDF_TYPE}> <http://www.w3.org/ns/oa#XPathSelector> .\n"
-                ));
-                triples += 7;
-                xml::xpath(&record.place, namespaces)
-            }
-        };
-        writeln!(
-            graph,
-            "{selector} <http://www.w3.org/1999/02/22-rdf-syntax-ns#value> {} .",
-            term::text(place)
-        )
-        .expect("a String takes any text");
-        let now = Kept {
+        let lines = arrived(
+            &statements,
+            &content,
             record,
-            version,
-            from,
-            to: graph.len(),
-            triples: triples - triples_before,
-        };
-        kept.insert(record.name.as_str(), now);
+            &version,
+            &named,
+            &import,
+            namespaces,
+        );
+        let at = written.len();
+        written.push(lines);
+        kept.insert(
+            record.name.as_str(),
+            Kept {
+                record,
+                version,
+                at,
+            },
+        );
     }
-    triples += described(adapter, &named, &import, &facts, &mut graph);
+    let mut graph = Lines::default();
+    graph
+        .text
+        .reserve(written.iter().map(|lines| lines.text.len()).sum());
+    for lines in &written {
+        graph.text.push_str(&lines.text);
+        graph.count += lines.count;
+    }
+    described(adapter, &named, &import, &facts, &mut graph);
     lap("run the rows and name the versions", &mut clock);
 
     if asked.source_schema {
@@ -617,11 +680,11 @@ pub fn convert_asking(
         })
         .collect();
     Ok(Converted {
-        graph,
-        triples,
+        graph: graph.text,
+        triples: graph.count,
         findings,
         not_carried,
-        records: written,
+        records: kept.len(),
         not_built,
         timings,
     })
