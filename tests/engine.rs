@@ -502,12 +502,29 @@ impl Rule for NamesTwo {
     }
 }
 
+/// A rule of this file's own: it reports every value under a name of its own, `small`.
+struct ReportsByName;
+
+impl ReportsByName {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        row.reports(&["small"])?;
+        Ok(Box::new(ReportsByName))
+    }
+}
+
+impl Rule for ReportsByName {
+    fn apply<'t>(&'t self, value: &Value, pointer: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        out.refuse(out.gap("small"), pointer, literal(value));
+    }
+}
+
 /// The shared rules, and this file's own.
 fn rules(name: &str) -> Option<Make> {
     match name {
         "own" => Some(Own::make as Make),
         "refuses" => Some(Refuses::make as Make),
         "names-two" => Some(NamesTwo::make as Make),
+        "reports-by-name" => Some(ReportsByName::make as Make),
         shared => cascade_convert::rules::shared(shared),
     }
 }
@@ -843,4 +860,31 @@ fn a_record_whose_version_is_not_kept_leaves_the_records_after_it_as_they_were()
     assert_eq!(with.0.len(), 2);
     assert!(with.0.contains(&last));
     assert_eq!(with.1.len(), 1);
+}
+
+#[test]
+fn what_a_rule_reports_under_a_name_has_the_gap_the_row_names_else_the_tables() {
+    let named = "
+kind: Named
+from: { type: named }
+gaps: { small: ex:fromTheTables }
+rows:
+  - { path: $.first, rule: reports-by-name }
+  - { path: $.second, rule: reports-by-name, gaps: { small: ex:fromTheRow } }
+";
+    let adapter = Small::of(&[named]);
+    let document = json!({ "items": [{ "kind": "named", "first": "a", "second": "b" }] });
+    let converted = convert(document.to_string().as_bytes(), &adapter, None).unwrap();
+    let gaps: Vec<(&str, &str)> = converted
+        .findings
+        .iter()
+        .map(|finding| (finding.at.as_str(), finding.gap.as_str()))
+        .collect();
+    assert_eq!(
+        gaps,
+        [
+            ("/items/0/first", "urn:example#fromTheTables"),
+            ("/items/0/second", "urn:example#fromTheRow")
+        ]
+    );
 }

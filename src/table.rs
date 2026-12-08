@@ -142,6 +142,8 @@ pub struct Table {
     /// What the adapter reads of a resource to tell that it is of this kind: paths of member
     /// names. The kind carries them.
     pub told_by: Vec<String>,
+    /// The gaps the adapter's tables name for every row, by the name each is reported under.
+    pub gaps: BTreeMap<String, String>,
     pub(crate) rows: Vec<Row>,
 }
 
@@ -149,6 +151,8 @@ pub(crate) struct Row {
     /// Where the row reads: the first of these that reaches a value.
     paths: Vec<Path>,
     pub(crate) on: On,
+    /// The gap of each name the row's rule may report under: the tables' and the row's own.
+    pub(crate) gaps: BTreeMap<String, String>,
     /// The row's rule, holding what the row gave it.
     pub(crate) rule: Box<dyn Rule>,
 }
@@ -165,6 +169,8 @@ pub struct Params<'a> {
     /// The gaps the row names by a name, and those every table of the adapter does.
     named: BTreeMap<String, String>,
     shared: &'a BTreeMap<&'a str, &'a str>,
+    /// The gaps the rule said it reports by a name, as it was made.
+    reported: BTreeMap<String, String>,
     with: BTreeMap<String, String>,
     prefixes: &'a [(&'a str, &'a str)],
 }
@@ -201,7 +207,17 @@ impl Params<'_> {
                     self.rule
                 )
             })?;
-        Ok(expand(&gap, self.prefixes))
+        let gap = expand(&gap, self.prefixes);
+        self.reported.insert(name.to_owned(), gap.clone());
+        Ok(gap)
+    }
+
+    /// Says the rule reports under each of these names, so the row or the tables must name the
+    /// gap of each. What the rule reports it reports through [`Out::gap`].
+    pub fn reports(&mut self, names: &[&str]) -> Result<(), String> {
+        names
+            .iter()
+            .try_for_each(|name| self.gap_named(name).map(|_| ()))
     }
 
     pub fn text(&mut self, name: &str) -> Result<String, String> {
@@ -255,6 +271,7 @@ impl RowFile {
             gap: gap.map(|name| expand(name, prefixes)),
             named: self.gaps.clone(),
             shared: gaps,
+            reported: BTreeMap::new(),
             with: self.with.clone(),
             prefixes,
         };
@@ -287,9 +304,15 @@ impl RowFile {
             .map(|path| Path::parse(path))
             .collect::<Result<_, _>>()
             .map_err(&refused)?;
+        let mut named: BTreeMap<String, String> = gaps
+            .iter()
+            .map(|(name, gap)| ((*name).to_owned(), expand(gap, prefixes)))
+            .collect();
+        named.extend(params.reported);
         Ok(Row {
             paths,
             on: self.on,
+            gaps: named,
             rule: made,
         })
     }
@@ -326,6 +349,10 @@ impl Table {
                     class: file.becomes.as_deref().map(|name| expand(name, prefixes)),
                     alone: file.alone || from.alone,
                     told_by: file.told_by.clone(),
+                    gaps: gaps
+                        .iter()
+                        .map(|(name, gap)| ((*name).to_owned(), expand(gap, prefixes)))
+                        .collect(),
                     rows: file
                         .rows
                         .iter()

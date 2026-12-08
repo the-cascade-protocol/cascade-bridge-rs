@@ -392,6 +392,7 @@ fn run<'t>(
             record: ctx.record,
             on: row.on,
             carried: &mut *said_carried,
+            gaps: &row.gaps,
         };
         row.read(ctx.record.resource, &mut |value, pointer| {
             if let Some(carried) = carried.as_deref_mut() {

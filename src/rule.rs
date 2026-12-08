@@ -3,7 +3,7 @@ use crate::table::{On, Table};
 use crate::term::Term;
 use serde_json::Value;
 use std::any::{Any, TypeId};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// One resource the adapter says is a record.
 pub struct Record<'d> {
@@ -160,6 +160,8 @@ pub struct Out<'o, 't> {
     pub(crate) on: On,
     /// Where the rule said it read, each a JSON Pointer from the record's resource.
     pub(crate) carried: &'o mut Vec<String>,
+    /// The gap of each name the row's rule may report under.
+    pub(crate) gaps: &'t BTreeMap<String, String>,
 }
 
 impl<'t> Out<'_, 't> {
@@ -179,6 +181,18 @@ impl<'t> Out<'_, 't> {
             predicate,
             object: object.into(),
         });
+    }
+
+    /// The gap the row, else the tables, name for what a rule reports under a name of its own.
+    ///
+    /// # Panics
+    /// Where neither names it: a rule says what it reports as it is made, with
+    /// [`Params::reports`](crate::Params::reports), so that such tables never load.
+    pub fn gap(&self, name: &str) -> &'t str {
+        match self.gaps.get(name) {
+            Some(gap) => gap,
+            None => panic!("neither the row nor the tables name the gap of `{name}`"),
+        }
     }
 
     /// `pointer` is from the record's resource.
