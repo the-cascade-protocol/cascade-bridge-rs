@@ -883,8 +883,8 @@ rows:
     assert_eq!(
         gaps,
         [
-            ("/items/0/first", "urn:example#fromTheTables"),
-            ("/items/0/second", "urn:example#fromTheRow")
+            ("/first", "urn:example#fromTheTables"),
+            ("/second", "urn:example#fromTheRow")
         ]
     );
 }
