@@ -19,3 +19,8 @@ serde_json_path = "=0.7.2"
 sha2 = "=0.11.0"
 urlencoding = "=2.1.3"
 uuid = { version = "=1.29.3", features = ["v8"] }
+
+# oxrdf can make random blank node names, which the converter never asks for; in a browser the
+# random source it would use has to be named for the build to go through.
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
+getrandom = { version = "=0.3.4", features = ["wasm_js"] }
