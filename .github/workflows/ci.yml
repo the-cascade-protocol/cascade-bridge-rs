@@ -63,4 +63,4 @@ jobs:
         working-directory: ${{ matrix.adapter }}
         env:
           CONVERTER: ${{ github.workspace }}/cascade-bridge-rs
-        run: sh check.sh
+        run: sh adapter.sh check
