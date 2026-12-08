@@ -1,4 +1,0 @@
-[
-  { "adapter": "ccda", "query": "in/sparql/detect.rq", "reason": "it is not a CONSTRUCT" },
-  { "adapter": "fhir-r4", "query": "in/sparql/detect.rq", "reason": "it is not a CONSTRUCT" }
-]

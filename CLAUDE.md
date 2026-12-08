@@ -1,41 +1,26 @@
 # cascade-bridge-rs — Agent Context
 
-The Cascade Bridge for Rust: it runs Cascade Bridge Adapters. The contract is
-the Cascade Bridge Specification, `the-cascade-protocol/cascade-bridge-spec`, and this
-repository is one implementation of it, never a second statement of it.
+The crate `cascade-convert`: it converts a source document by running an adapter's tables. The adapters are their own
+repositories, and each builds this crate into its own module.
 
-- **No comment or doc comment that restates a name, a signature, a test or
-  another file.** Rename instead.
-- **No reasoning in files.** Why a change was made, and the alternative it did
-  not take, go in the commit message.
+- **No comment or doc comment that restates a name, a signature, a test or another file.** Rename instead.
+- **No reasoning in files.** Why a change was made, and the alternative it did not take, go in the commit message.
 - **Deleting prose is always in scope**, in any change, and preferred to editing it.
 
 ## The rules
 
-- **The specification is the authority.** A test type's rule is the
-  `rdfs:comment` on that type in the specification's `vocab/bridge.ttl`.
-  Implement that, not a paraphrase. Where the specification is silent or
-  wrong, the fix is a pull request there, not a behaviour invented here.
-- **Nothing here pins another repository.** Which version of each
-  one a run uses is `the-cascade-protocol/cascade-bridge-spec`'s
-  [`compatibility.md`](https://github.com/the-cascade-protocol/cascade-bridge-spec/blob/main/compatibility.md).
-- **Its own tests use the tiny adapters, `crates/bridge/tests/tiny-adapter`
-  and `tiny-json-adapter`**, built so each outcome is reached by the smallest
-  input that can reach it. The specification's synthetic adapters are
-  met only through its vector, `specification_vector.rs`. A
-  real adapter is met only through `compatibility.json`. An engine tested
-  against the adapters it has met passes those adapters, not the contract.
-- **The library never touches a filesystem.** A host hands it maps of files
-  instead, each keyed by path under the IRI its paths resolve against.
-- **Nothing is fetched.** The JSON-LD context is bundled in
-  `crates/bridge/src/contexts/`.
-- **Each unit gets a store of its own**, so no query can reach into another
-  record.
+- **The crate knows no source format.** What only FHIR or only C-CDA needs is in that adapter's repository. A rule two
+  adapters need is here, once, with its vectors.
+- **A shared rule is specified by its vectors**, in `crates/convert/vectors/`: what it is given and what it must write.
+  A change to a rule changes its vectors first.
+- **The same document gives the same bytes, everywhere.** Nothing is fetched, nothing is random, and nothing reads a
+  clock or a filesystem: a caller hands the crate the document's octets and the adapter its files' text.
+- **What a caller did not ask for costs nothing.** The places nothing carried and the schema check are asked for per
+  conversion.
 - **Every dependency is pinned exactly**, and `Cargo.lock` is committed.
 
 ## Conventions
 
-- build.sh is the one build step: it builds the package in
-  `package/dist` that `node_host` and the Node tests load, and `cargo test`
-  never builds or installs anything.
+- `cargo test --all-features` is the whole of this repository's own check. The `compatibility` check runs each
+  adapter's `check.sh` on this checkout.
 - Conventional commits. Impersonal.

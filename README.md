@@ -1,28 +1,28 @@
 # cascade-bridge-rs
 
-**Cascade Bridge for Rust**: an implementation of the
-[Cascade Bridge Specification](https://github.com/the-cascade-protocol/cascade-bridge-spec).
-It runs a Cascade Bridge Adapter, a data package for one source format, and
-executes the adapter's test manifest. `cascade-bridge` with no arguments says
-how.
+**The Cascade converter**: the crate `cascade-convert`, which turns a source document into Cascade triples by running
+an adapter's tables. A table belongs to one kind of record; each of its rows names a path in the source, a predicate,
+and the rule that reads the value there. The crate knows no source format: an adapter brings its tables, the rules its
+format alone needs, and which parts of a document are records.
 
-Every merge to `main` publishes the npm package `cascade-bridge-rs`, the library
-built for WebAssembly, as a pre-release on the
-[releases page](https://github.com/the-cascade-protocol/cascade-bridge-rs/releases).
+The adapters, each built with this crate into one WebAssembly module of its own:
 
-## Docs
+- [cascade-bridge-adapter-fhir-r4](https://github.com/the-cascade-protocol/cascade-bridge-adapter-fhir-r4): FHIR R4 JSON.
+- [cascade-bridge-adapter-ccda](https://github.com/the-cascade-protocol/cascade-bridge-adapter-ccda): C-CDA R2.1 XML.
 
-- [The Cascade hub](https://reference.cascadeprotocol.org/): where to go for each thing, and every repository.
-- [Adapters](https://reference.cascadeprotocol.org/adapters/): what each adapter it runs carries.
+## What the crate holds
+
+- `convert`: one document in; its graph as N-Triples, its findings, and, where the caller asks, the places nothing
+  carried and what the document breaks of its format's schema.
+- The shared rules, in `crates/convert/src/rules.rs`, each with its vectors in `crates/convert/vectors/`: what it is
+  given and what it must write.
+- How a record and a version are named.
+- Reading XML into the same tree a JSON document is, so that every rule and path works on both.
+- The check of a document against a JSON Schema (feature `json-schema`) or an XML Schema (feature `xsd`).
 
 ## Status: DRAFT
 
-No compatibility is promised. Which version of every repository a run uses is
-[`compatibility.md`](https://github.com/the-cascade-protocol/cascade-bridge-spec/blob/main/compatibility.md).
-Not built yet: the stamp stage and streaming a referenced dataset.
-
-It offers the `sparql-1.1` profile: a mapping is SPARQL 1.1 CONSTRUCT over a
-generic lift of the source XML.
+No compatibility is promised.
 
 ## Licence
 

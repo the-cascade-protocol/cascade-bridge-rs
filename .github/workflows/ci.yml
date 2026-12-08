@@ -5,7 +5,7 @@ on:
     types: [opened, synchronize, reopened]
   push:
     branches: [main]
-  # Nothing pins the counterparts; nightly notices when their default branches move.
+  # Nothing pins the adapters; nightly notices when their default branches move.
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
@@ -18,85 +18,48 @@ permissions:
   contents: read
 
 jobs:
-  # The names are required status checks on main: a renamed job leaves every
+  # The name is a required status check on main: a renamed job leaves every
   # merge waiting on a check that never reports.
+  #
+  # Each adapter's own tests, with the adapter built on this checkout of the converter
+  # in place of the one its Cargo.lock names.
   compatibility:
     name: compatibility
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        adapter: [cascade-bridge-adapter-fhir-r4, cascade-bridge-adapter-ccda]
     steps:
-      # Checked out, cached and built before start, which checks out only what is missing
-      # and finds the package already built.
       - uses: actions/checkout@v7
         with:
-          path: ${{ github.event.repository.name }}
+          path: cascade-bridge-rs
           persist-credentials: false
-      # The runner images preinstall different toolchains, and rust-cache hashes every one it finds into its key.
-      # It runs outside the checkout, so it reads the default toolchain, not the pinned one.
-      - run: |
-          rustup toolchain install --profile minimal
-          channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
-          rustup default "$channel"
-          rustup toolchain list | cut -d' ' -f1 | grep -v "^$channel-" | xargs -r -n1 rustup toolchain uninstall
-        working-directory: ${{ github.event.repository.name }}
-      - run: rustc --version
-        working-directory: ${{ github.event.repository.name }}
+      # The adapter's default branch, or the pull request of it that this one's description
+      # names on a `Depends-On:` line.
+      - name: check the adapter out
+        env:
+          ADAPTER: ${{ matrix.adapter }}
+          DESCRIPTION: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          url="https://github.com/the-cascade-protocol/${ADAPTER}"
+          git clone --quiet "${url}" "${ADAPTER}"
+          number="$(printf '%s\n' "${DESCRIPTION}" | tr -d '\r' | sed -n "s|^Depends-On: ${url}/pull/\([0-9][0-9]*\)\$|\1|p" | head -n 1)"
+          if [ -n "${number}" ]; then
+            git -C "${ADAPTER}" fetch --quiet origin "pull/${number}/head"
+            git -C "${ADAPTER}" checkout --quiet --detach FETCH_HEAD
+          fi
+          echo "${ADAPTER} is at $(git -C "${ADAPTER}" rev-parse HEAD)"
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: ${{ github.event.repository.name }}
+          workspaces: ${{ matrix.adapter }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # build.sh fetches its tools into target/, which rust-cache does not keep.
-      - uses: actions/cache@v6
-        with:
-          path: ${{ github.event.repository.name }}/target/wasm-bindgen-*
-          key: package-tools-fast-${{ hashFiles(format('{0}/Cargo.lock', github.event.repository.name), format('{0}/package/build.sh', github.event.repository.name)) }}
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - run: sh package/build.sh --fast
-        working-directory: ${{ github.event.repository.name }}
-      # rdf-canonize, which hosts/node/bench.mjs digests each output with.
-      - run: npm ci --no-audit --no-fund
-        working-directory: ${{ github.event.repository.name }}/hosts/node
-      - uses: the-cascade-protocol/cascade-bridge-spec/.github/actions/start@main
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest@0.9.149
-      - run: cargo nextest run --locked --profile ci
-        working-directory: ${{ github.event.repository.name }}
-      - run: cargo nextest run --locked --profile ci-hosts -p cascade-bridge-cli -p cascade-bridge --lib --test node_host --test specification_vector --run-ignored all -E 'binary(node_host) | binary(specification_vector) | test(~given_the_specification_s_)'
-        if: ${{ !cancelled() }}
-        working-directory: ${{ github.event.repository.name }}
-      - run: node --test package/tests/
-        working-directory: ${{ github.event.repository.name }}
-      - run: node --test hosts/node/small-tests.test.mjs
-        working-directory: ${{ github.event.repository.name }}
-      - run: npx --yes typescript@7.0.2 --noEmit --strict package/tests/consumer.ts
-        working-directory: ${{ github.event.repository.name }}
-      # A required check, so a pull request whose compiler change makes a shipped query fall back to
-      # stock Oxigraph cannot merge. It reads the compiler's decision on every query of each adapter, whatever
-      # the executor, from the release build that start made.
-      - name: no shipped adapter query falls back to stock Oxigraph
-        run: |
-          set -o pipefail
-          failed=0
-          for adapter in ccda fhir-r4; do
-            directory="../cascade-bridge-adapter-$adapter"
-            vocabulary=$(jq -r '."@graph"[] | ."bridge:cascadeVocabularyRepository"."@id" // empty' "$directory/ro-crate-metadata.json")
-            fallbacks="$RUNNER_TEMP/fallbacks-$adapter.json"
-            cargo run --release --locked -q -p cascade-bridge-cli -- test "$directory" --vocabularies "../${vocabulary##*/}" --fallbacks "$fallbacks" > /dev/null || failed=1
-            bash .github/scripts/no-fallbacks.sh "$adapter" "$fallbacks" | tee -a "$GITHUB_STEP_SUMMARY" || failed=1
-          done
-          exit "$failed"
-        working-directory: ${{ github.event.repository.name }}
-      - name: each adapter's small tests, on the small-tests.mjs this commit ships
-        if: ${{ !cancelled() }}
-        run: |
-          failed=0
-          for adapter in ccda fhir-r4; do
-            (cd "../cascade-bridge-adapter-$adapter" && node --test) || failed=1
-          done
-          exit "$failed"
-        working-directory: ${{ github.event.repository.name }}
+      - name: the adapter's check, on this converter
+        working-directory: ${{ matrix.adapter }}
+        env:
+          CONVERTER: ${{ github.workspace }}/cascade-bridge-rs/crates/convert
+        run: sh check.sh
