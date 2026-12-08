@@ -232,12 +232,15 @@ fn steps(pointer: &str, namespaces: &Namespaces, from_top: bool) -> String {
 
 /// A path written with slashes as the JSONPath it stands for: `patient/birthTime/@value` is
 /// every `birthTime` of every `patient`, and its `value` attribute; `text()` is an element's
-/// text.
+/// text. A name followed by `[]` is the children of that name together, as one list, for a rule
+/// that reads them as one: `value[]`.
 pub(crate) fn slashed(path: &str) -> String {
     let mut json = String::from("$");
     for step in path.split('/').filter(|step| !step.is_empty()) {
         if step == "text()" {
             json.push_str("['#text']");
+        } else if let Some(together) = step.strip_suffix("[]") {
+            json.push_str(&format!("['{together}']"));
         } else if step.starts_with('@') {
             json.push_str(&format!("['{step}']"));
         } else {
@@ -269,5 +272,14 @@ mod tests {
             "$['patient'][*]['sdtc:deceasedInd'][*]['@value']"
         );
         assert_eq!(slashed("name/text()"), "$['name'][*]['#text']");
+    }
+
+    #[test]
+    fn a_name_followed_by_brackets_is_its_children_together_as_one_list() {
+        assert_eq!(slashed("code[]"), "$['code']");
+        assert_eq!(
+            slashed("component/observation[]"),
+            "$['component'][*]['observation']"
+        );
     }
 }
