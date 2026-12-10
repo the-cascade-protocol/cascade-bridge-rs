@@ -10,6 +10,8 @@ The adapters, each built with this crate into one WebAssembly module of its own:
 - [cascade-bridge-adapter-fhir-r4](https://github.com/the-cascade-protocol/cascade-bridge-adapter-fhir-r4): FHIR R4 JSON.
 - [cascade-bridge-adapter-ccda](https://github.com/the-cascade-protocol/cascade-bridge-adapter-ccda): C-CDA R2.1 XML.
 
+[The Cascade hub](https://reference.cascadeprotocol.org/) says where to go for each thing, and lists every repository.
+
 ## What the crate holds
 
 - `convert`: one document in; its graph as N-Triples, its findings, and, where the caller asks, the places nothing
