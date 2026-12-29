@@ -5,6 +5,7 @@ use cascade_convert::{
     convert, ni_name, record_name, Adapter, CodeSystems, Converted, Ctx, Index, Make, Merged,
     Object, Out, Params, Record, Release, Rule, Source, Subject, Table,
 };
+use cascade_convert::{term, write};
 use oxrdf::{NamedOrBlankNode, Term, Triple};
 use oxttl::TurtleParser;
 use serde_json::{json, Value};
@@ -121,6 +122,8 @@ fn drift_from(variable: &str, said: &str) {
 
 const RECORD: &str = "urn:uuid:7d3b2c1a-5e4f-8a60-9b7c-2f1e0d9c8b7a";
 const THIS_VERSION: &str = "urn:cascade:this-version";
+const THIS_DOCUMENT: &str = "urn:cascade:this-document";
+const CREATED: &str = "http://purl.org/dc/terms/created";
 const SPECIALIZATION_OF: &str = "http://www.w3.org/ns/prov#specializationOf";
 const NESTED_NODE_RULE: &str = "https://ns.cascadeprotocol.org/cascade#NestedNodeNamingRule";
 const BRIDGE: &str = "https://ns.cascadeprotocol.org/bridge/v1-draft#";
@@ -137,6 +140,11 @@ struct Replay;
 /// write theirs.
 fn fragment(iri: &str) -> Option<&str> {
     iri.strip_prefix("urn:cascade:this-version#")
+}
+
+/// The same of a node of the document.
+fn document_fragment(iri: &str) -> Option<&str> {
+    iri.strip_prefix("urn:cascade:this-document#")
 }
 
 impl Replay {
@@ -158,6 +166,12 @@ impl Rule for Replay {
                 NamedOrBlankNode::NamedNode(node) if fragment(node.as_str()).is_some() => {
                     Subject::Node(fragment(node.as_str()).unwrap().to_owned())
                 }
+                NamedOrBlankNode::NamedNode(node) if node.as_str() == THIS_DOCUMENT => {
+                    Subject::Document
+                }
+                NamedOrBlankNode::NamedNode(node) if document_fragment(node.as_str()).is_some() => {
+                    Subject::DocumentNode(document_fragment(node.as_str()).unwrap().to_owned())
+                }
                 other => panic!("{other} is no version and no node"),
             };
             if matches!(subject, Subject::Version) && triple.predicate.as_str() == SPECIALIZATION_OF
@@ -171,6 +185,9 @@ impl Rule for Replay {
                 Term::NamedNode(node) if fragment(node.as_str()).is_some() => {
                     Object::Node(fragment(node.as_str()).unwrap().to_owned())
                 }
+                Term::NamedNode(node) if document_fragment(node.as_str()).is_some() => {
+                    Object::DocumentNode(document_fragment(node.as_str()).unwrap().to_owned())
+                }
                 term => Object::Term(term),
             };
             out.write_on(subject, predicate, object);
@@ -178,9 +195,36 @@ impl Rule for Replay {
     }
 }
 
+/// A rule of this file's own: the value is the time a document was created, as its source wrote
+/// it; it is written on the document as an `xsd:dateTime` of the second, with the time as
+/// written beside it, as an adapter that pads a time does.
+struct Created;
+
+impl Created {
+    fn make(_: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(Created))
+    }
+}
+
+impl Rule for Created {
+    fn apply<'t>(&'t self, value: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        let written = value.as_str().expect("the time as written");
+        out.write_on(
+            Subject::Document,
+            CREATED,
+            term::typed(
+                "2013-08-15T10:30:00-08:00",
+                "http://www.w3.org/2001/XMLSchema#dateTime",
+            ),
+        );
+        write::document_padded_time(CREATED, written, out);
+    }
+}
+
 fn rules(name: &str) -> Option<Make> {
     match name {
         "replay" => Some(Replay::make as Make),
+        "created" => Some(Created::make as Make),
         shared => cascade_convert::rules::shared(shared),
     }
 }
@@ -191,6 +235,7 @@ from: { type: version }
 becomes: ex:Version
 rows:
   - { path: $.nt, rule: replay }
+  - { path: $.created, rule: created }
 ";
 
 struct Replayed {
@@ -241,12 +286,17 @@ fn converted(nt: &str) -> Result<Converted, String> {
 
 /// The same, of the record `record`.
 fn converted_of(record: &str, nt: &str) -> Result<Converted, String> {
+    converted_document(record, json!({ "kind": "version", "nt": nt }))
+}
+
+/// The same, of an item that says more than its N-Triples.
+fn converted_document(record: &str, item: Value) -> Result<Converted, String> {
     let adapter = Replayed {
         record: record.to_owned(),
         tables: Table::load(&[VERSION.to_owned()], &[("ex", "urn:example#")], &rules).unwrap(),
         codes: CodeSystems::default(),
     };
-    let document = json!({ "items": [{ "kind": "version", "nt": nt }] }).to_string();
+    let document = json!({ "items": [item] }).to_string();
     convert(document.as_bytes(), &adapter, None)
 }
 
@@ -595,6 +645,75 @@ fn a_padded_time_is_named_by_its_property_under_a_version_and_under_a_node() {
         .iter()
         .any(|name| name.starts_with("structured-dosage-")
             && name.ends_with("-padded-dosageBoundsPeriodStart")));
+}
+
+#[test]
+fn a_padded_time_of_the_document_is_named_by_its_property_under_the_document_and_is_no_part_of_a_version(
+) {
+    let nt = dosage("a", 1);
+    let item = json!({ "kind": "version", "nt": nt, "created": "201308151030-0800" });
+    let with = converted_document(RECORD, item).unwrap();
+    let without = converted(&nt).unwrap();
+    assert_eq!(version_of(&with.graph).0, version_of(&without.graph).0);
+    let document = document_name(&with.graph);
+    let node = format!("<{document}#padded-created>");
+    let said: Vec<&str> = with.graph.lines().collect();
+    for line in [
+        format!("<{document}> <{CASCADE}paddedDateTime> {node} ."),
+        format!("{node} <{CASCADE}paddedDateTimeProperty> <{CREATED}> ."),
+        format!("{node} <{CASCADE}timeAsWritten> \"201308151030-0800\" ."),
+    ] {
+        assert!(said.contains(&line.as_str()), "{line}");
+    }
+    assert_eq!(
+        said.iter().filter(|line| line.starts_with(&node)).count(),
+        2
+    );
+}
+
+/// The document's name: the subject of the line that says it is an entity.
+fn document_name(graph: &str) -> String {
+    let said = " <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/prov#Entity> .";
+    graph
+        .lines()
+        .find_map(|line| line.strip_suffix(said)?.strip_prefix('<')?.strip_suffix('>'))
+        .expect("the graph says what the document is")
+        .to_owned()
+}
+
+#[test]
+fn what_hangs_from_the_document_is_a_padded_time_of_one_property_and_nothing_else() {
+    let node = |key: &str| format!("<{THIS_DOCUMENT}#{key}>");
+    let padded = |key: &str, property: &str, written: &str| {
+        [
+            format!("<{THIS_DOCUMENT}> <{CASCADE}paddedDateTime> {} .\n", node(key)),
+            format!(
+                "{} <{CASCADE}paddedDateTimeProperty> <{property}> .\n",
+                node(key)
+            ),
+            format!("{} <{CASCADE}timeAsWritten> \"{written}\" .\n", node(key)),
+        ]
+        .concat()
+    };
+    let one = padded("x", CREATED, "201308151030-0800");
+    assert!(converted(&one).is_ok());
+    let twin = padded("y", CREATED, "201308151030-0800");
+    assert!(converted(&[one.clone(), twin].concat()).is_ok());
+    let other = padded("y", CREATED, "201308151031-0800");
+    assert!(converted(&[one.clone(), other].concat())
+        .is_err_and(|why| why.contains("differ")));
+    let unnamed = format!("<{THIS_DOCUMENT}> <{CASCADE}paddedDateTime> {} .\n", node("x"));
+    assert!(converted(&unnamed).is_err_and(|why| why.contains("no one property")));
+    let two = [one.clone(), padded("x", "urn:example:other", "2013")].concat();
+    assert!(converted(&two).is_err_and(|why| why.contains("no one property")));
+    let other_link = format!("<{THIS_DOCUMENT}> <{CASCADE}structuredDosage> {} .\n", node("x"));
+    assert!(converted(&other_link).is_err_and(|why| why.contains("only a padded time")));
+    let lost = format!("{} <{CASCADE}timeAsWritten> \"2013\" .\n", node("x"));
+    assert!(converted(&lost).is_err_and(|why| why.contains("no document")));
+    let by_a_version = format!("{THIS_VERSION_NODE} <{CASCADE}paddedDateTime> {} .\n", node("x"));
+    assert!(converted(&by_a_version).is_err_and(|why| why.contains("no document")));
+    let by_a_blank_node = format!("<{THIS_DOCUMENT}> <{CASCADE}paddedDateTime> _:x .\n");
+    assert!(converted(&by_a_blank_node).is_err_and(|why| why.contains("no version")));
 }
 
 #[test]
