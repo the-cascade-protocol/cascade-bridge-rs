@@ -221,10 +221,35 @@ impl Rule for Created {
     }
 }
 
+/// A rule of this file's own: the value is `document:` or `version:` and then texts of one time,
+/// joined by `;`, as a source wrote them; each is written as a padded time of `dct:created`, on
+/// the document or on the version.
+struct Times;
+
+impl Times {
+    fn make(_: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(Times))
+    }
+}
+
+impl Rule for Times {
+    fn apply<'t>(&'t self, value: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        let value = value.as_str().expect("the texts");
+        let (on, texts) = value.split_once(':').expect("where, and the texts");
+        for written in texts.split(';') {
+            match on {
+                "document" => write::document_padded_time(CREATED, written, out),
+                _ => write::padded_time(CREATED, written, out),
+            }
+        }
+    }
+}
+
 fn rules(name: &str) -> Option<Make> {
     match name {
         "replay" => Some(Replay::make as Make),
         "created" => Some(Created::make as Make),
+        "times" => Some(Times::make as Make),
         shared => cascade_convert::rules::shared(shared),
     }
 }
@@ -236,6 +261,7 @@ becomes: ex:Version
 rows:
   - { path: $.nt, rule: replay }
   - { path: $.created, rule: created }
+  - { path: $.times, rule: times }
 ";
 
 struct Replayed {
@@ -730,6 +756,23 @@ fn what_hangs_from_the_document_is_a_padded_time_of_one_property_and_nothing_els
     assert!(converted(&by_a_version).is_err_and(|why| why.contains("no document")));
     let by_a_blank_node = format!("<{THIS_DOCUMENT}> <{CASCADE}paddedDateTime> _:x .\n");
     assert!(converted(&by_a_blank_node).is_err_and(|why| why.contains("no version")));
+}
+
+#[test]
+fn a_padded_time_of_one_property_in_two_texts_is_refused_on_the_document_and_on_a_version_and_in_one_text_is_one_line(
+) {
+    let times = |times: &str| {
+        converted_document(RECORD, json!({ "kind": "version", "nt": "", "times": times }))
+    };
+    for on in ["document", "version"] {
+        assert!(times(&format!("{on}:201308151030-0800")).is_ok());
+        assert!(times(&format!("{on}:201308151030-0800;201308151030-0800")).is_ok());
+        let two = format!("{on}:201308151030-0800;201308151031-0800");
+        assert!(
+            times(&two).is_err_and(|why| why.contains("padded-created") && why.contains("texts")),
+            "two texts of one padded time on the {on} are refused"
+        );
+    }
 }
 
 #[test]
