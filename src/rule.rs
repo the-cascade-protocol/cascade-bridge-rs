@@ -1,4 +1,5 @@
 use crate::codes::CodeSystems;
+use crate::convert::Merged;
 use crate::table::{On, Table};
 use crate::term::Term;
 use serde_json::Value;
@@ -302,4 +303,10 @@ pub trait Adapter {
     fn codes(&self) -> &CodeSystems;
     /// What this release of the adapter is named by, written as the plan of the conversion.
     fn release(&self) -> Release;
+    /// A finding for a node the converter merged into an earlier sibling, or none where the adapter
+    /// does not report that link. `at` is the place of the node merged, the adapter's to say from
+    /// the key it gave the node, as for any finding.
+    fn merged(&self, _merge: &Merged) -> Option<Finding> {
+        None
+    }
 }

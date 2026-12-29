@@ -592,3 +592,36 @@ fn a_chain_of_150_nodes_is_named_by_every_step_above_it() {
     let deepest = names.iter().map(String::len).max().unwrap();
     assert!(deepest > 150 * 20, "{deepest}");
 }
+
+#[test]
+fn of_nodes_merged_into_one_another_only_the_outermost_is_reported() {
+    let twin_quantities = |key: &str| {
+        [
+            dosage(key, 1),
+            line(
+                &format!("_:{key}"),
+                "dosageDoseQuantity",
+                &format!("_:{key}Other"),
+            ),
+            line(&format!("_:{key}Other"), "unitText", "\"tablet\""),
+        ]
+        .concat()
+    };
+    let converted = converted(&[twin_quantities("a"), twin_quantities("b")].concat()).unwrap();
+    let merges: Vec<(&str, &str, &str)> = converted
+        .merged
+        .iter()
+        .map(|merge| (local(&merge.link), &*merge.merged, &*merge.kept))
+        .collect();
+    assert_eq!(
+        merges,
+        [
+            ("dosageDoseQuantity", "aOther", "aQuantity"),
+            ("structuredDosage", "b", "a")
+        ]
+    );
+}
+
+fn local(iri: &str) -> &str {
+    iri.rsplit(['#', '/']).next().unwrap()
+}

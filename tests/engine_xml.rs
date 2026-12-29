@@ -3,8 +3,8 @@
 
 use cascade_convert::xml::Namespaces;
 use cascade_convert::{
-    accepts, convert_asking, literal, Adapter, Asked, CodeSystems, Ctx, Index, Make, Object, Out,
-    Params, Record, Release, Rule, Source, Subject, Table,
+    accepts, convert_asking, literal, Adapter, Asked, CodeSystems, Ctx, Finding, Index, Make,
+    Merged, Object, Out, Params, Record, Release, Rule, Source, Subject, Table,
 };
 use serde_json::Value;
 
@@ -119,6 +119,15 @@ impl Adapter for Listed {
             version: "1".to_owned(),
         }
     }
+
+    fn merged(&self, merge: &Merged) -> Option<Finding> {
+        Some(Finding {
+            gap: "urn:example#twinsMerged".to_owned(),
+            record: merge.record.clone(),
+            at: "/name/0".to_owned(),
+            value: None,
+        })
+    }
 }
 
 fn converted(asked: Asked) -> cascade_convert::Converted {
@@ -193,6 +202,7 @@ fn a_finding_is_at_its_record_by_xpath_and_from_there_by_xpath_with_no_slash_fir
     let findings: Vec<(String, String, String)> = converted(Asked::default())
         .findings
         .into_iter()
+        .filter(|finding| finding.gap != "urn:example#twinsMerged")
         .map(|finding| (finding.gap, finding.record, finding.at))
         .collect();
     assert_eq!(
@@ -202,6 +212,25 @@ fn a_finding_is_at_its_record_by_xpath_and_from_there_by_xpath_with_no_slash_fir
             FIRST.to_owned(),
             "@code".to_owned()
         )]
+    );
+}
+
+#[test]
+fn what_the_adapter_says_of_a_merge_is_a_finding_at_its_record_by_xpath() {
+    let name = "*[local-name()='name' and namespace-uri()='urn:example:list'][1]";
+    let findings: Vec<(String, String, String)> = converted(Asked::default())
+        .findings
+        .into_iter()
+        .filter(|finding| finding.gap == "urn:example#twinsMerged")
+        .map(|finding| (finding.gap, finding.record, finding.at))
+        .collect();
+    let gap = "urn:example#twinsMerged".to_owned();
+    assert_eq!(
+        findings,
+        [
+            (gap.clone(), FIRST.to_owned(), name.to_owned()),
+            (gap, SECOND.to_owned(), name.to_owned())
+        ]
     );
 }
 

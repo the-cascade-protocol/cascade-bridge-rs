@@ -700,6 +700,7 @@ pub fn convert_asking(
     }
     described(adapter, &named, &import, &facts, &mut graph);
     let mut merged: Vec<Merged> = merged_in.into_iter().flatten().collect();
+    findings.extend(merged.iter().filter_map(|merge| adapter.merged(merge)));
     lap("run the rows and name the versions", &mut clock);
 
     if asked.source_schema {
