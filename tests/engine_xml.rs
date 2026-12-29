@@ -1,10 +1,10 @@
 //! What the converter does for an adapter of an XML source, shown on a small one: a document
 //! is `<list>` of `<item>` elements, each item a record.
 
-use cascade_convert::rules::shared;
 use cascade_convert::xml::Namespaces;
 use cascade_convert::{
-    accepts, convert_asking, Adapter, Asked, CodeSystems, Index, Record, Release, Source, Table,
+    accepts, convert_asking, literal, Adapter, Asked, CodeSystems, Ctx, Finding, Index, Make,
+    Merged, Object, Out, Params, Record, Release, Rule, Source, Subject, Table,
 };
 use serde_json::Value;
 
@@ -16,6 +16,7 @@ becomes: ex:Item
 rows:
   - { path: name/text(), predicate: ex:name, rule: text }
   - { path: '@code', rule: not-carried, gap: ex:codeNotCarried }
+  - { path: name/text(), predicate: ex:part, rule: twin }
 ";
 const DOCUMENT: &str = r#"<list xmlns="urn:example:list">
   <item code="c"><name>one</name><extra>x</extra></item>
@@ -24,6 +25,46 @@ const DOCUMENT: &str = r#"<list xmlns="urn:example:list">
 /// The first item and the second, as XPath from the document's top.
 const FIRST: &str = "/*[local-name()='list' and namespace-uri()='urn:example:list']/*[local-name()='item' and namespace-uri()='urn:example:list'][1]";
 const SECOND: &str = "/*[local-name()='list' and namespace-uri()='urn:example:list']/*[local-name()='item' and namespace-uri()='urn:example:list'][2]";
+
+/// A rule of this file's own: it writes its value as two nodes that say the same.
+struct Twin {
+    predicate: String,
+}
+
+impl Twin {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(Twin {
+            predicate: row.predicate()?,
+        }))
+    }
+}
+
+impl Rule for Twin {
+    fn apply<'t>(&'t self, value: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        let Some(written) = literal(value) else {
+            return;
+        };
+        for key in ["one", "two"] {
+            out.write_on(
+                Subject::Version,
+                &self.predicate,
+                Object::Node(key.to_owned()),
+            );
+            out.write_on(
+                Subject::Node(key.to_owned()),
+                "urn:example#partName",
+                written.clone(),
+            );
+        }
+    }
+}
+
+fn shared(name: &str) -> Option<Make> {
+    match name {
+        "twin" => Some(Twin::make as Make),
+        other => cascade_convert::rules::shared(other),
+    }
+}
 
 struct Listed {
     tables: Vec<Table>,
@@ -77,6 +118,15 @@ impl Adapter for Listed {
             label: "listed".to_owned(),
             version: "1".to_owned(),
         }
+    }
+
+    fn merged(&self, merge: &Merged) -> Option<Finding> {
+        Some(Finding {
+            gap: "urn:example#twinsMerged".to_owned(),
+            record: merge.record.clone(),
+            at: "/name/0".to_owned(),
+            value: None,
+        })
     }
 }
 
@@ -132,6 +182,16 @@ fn a_record_is_selected_in_the_document_by_xpath() {
 }
 
 #[test]
+fn a_node_merged_into_its_twin_is_reported_at_its_record_by_xpath() {
+    let merged = converted(Asked::default()).merged;
+    let at: Vec<(&str, &str, &str)> = merged
+        .iter()
+        .map(|merge| (&*merge.record, &*merge.merged, &*merge.kept))
+        .collect();
+    assert_eq!(at, [(FIRST, "two", "one"), (SECOND, "two", "one")]);
+}
+
+#[test]
 fn the_triples_counted_are_the_lines_written() {
     let converted = converted(Asked::default());
     assert_eq!(converted.triples, converted.graph.lines().count());
@@ -142,6 +202,7 @@ fn a_finding_is_at_its_record_by_xpath_and_from_there_by_xpath_with_no_slash_fir
     let findings: Vec<(String, String, String)> = converted(Asked::default())
         .findings
         .into_iter()
+        .filter(|finding| finding.gap != "urn:example#twinsMerged")
         .map(|finding| (finding.gap, finding.record, finding.at))
         .collect();
     assert_eq!(
@@ -151,6 +212,25 @@ fn a_finding_is_at_its_record_by_xpath_and_from_there_by_xpath_with_no_slash_fir
             FIRST.to_owned(),
             "@code".to_owned()
         )]
+    );
+}
+
+#[test]
+fn what_the_adapter_says_of_a_merge_is_a_finding_at_its_record_by_xpath() {
+    let name = "*[local-name()='name' and namespace-uri()='urn:example:list'][1]";
+    let findings: Vec<(String, String, String)> = converted(Asked::default())
+        .findings
+        .into_iter()
+        .filter(|finding| finding.gap == "urn:example#twinsMerged")
+        .map(|finding| (finding.gap, finding.record, finding.at))
+        .collect();
+    let gap = "urn:example#twinsMerged".to_owned();
+    assert_eq!(
+        findings,
+        [
+            (gap.clone(), FIRST.to_owned(), name.to_owned()),
+            (gap, SECOND.to_owned(), name.to_owned())
+        ]
     );
 }
 

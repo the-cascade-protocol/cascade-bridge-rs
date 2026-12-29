@@ -1,5 +1,6 @@
 use crate::facts::{stable, Facts, Supplied};
 use crate::naming::ni_name;
+use crate::nodes::name_nodes;
 use crate::numbers;
 use crate::rule::{Adapter, Ctx, Finding, Object, Out, Reads, Record, Source, Statement, Subject};
 use crate::table::{Row, Table};
@@ -49,11 +50,34 @@ pub struct Asked {
     pub source_schema: bool,
 }
 
+/// A node an adapter gave that the converter merged into an earlier sibling of the same
+/// content: the two are one node in the graph. The keys are the ones the adapter gave the nodes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Merged {
+    /// The record's selector. Where the adapter's `merged` is called it is the raw selector the
+    /// adapter gave; in `Converted::merged` it is converted to XPath, as a finding's is, after the
+    /// adapter's findings were converted with the others.
+    pub record: String,
+    /// The table the record came from, by what the source calls its kind (`MedicationRequest`,
+    /// not `MedicationStatement`), else the table's kind: the array a key stands for can depend
+    /// on it.
+    pub table: String,
+    /// The link the nodes hang from.
+    pub link: String,
+    /// The key of the node that is not written.
+    pub merged: String,
+    /// The key of the sibling that is written for both.
+    pub kept: String,
+}
+
 pub struct Converted {
     /// The graph as N-Triples.
     pub graph: String,
     pub triples: usize,
     pub findings: Vec<Finding>,
+    /// Each node merged into an earlier sibling, outermost only: the node under one that is
+    /// merged is not named again.
+    pub merged: Vec<Merged>,
     pub records: usize,
     /// The places of the document no row carries, by place, where the caller asked.
     pub not_carried: Vec<NotCarried>,
@@ -97,12 +121,24 @@ pub(crate) struct Names<'a> {
     pub(crate) document: &'a str,
     /// Where the record stands in the document.
     pub(crate) place: &'a str,
+    /// Each node's key, and its name after the version's `#`.
+    pub(crate) nodes: &'a HashMap<String, String>,
+}
+
+/// A node with no name of its own, named alike in every run.
+pub(crate) fn unnamed_node(document: &str, place: &str, label: &str) -> String {
+    stable(&[document, "node", place, label]).to_string()
 }
 
 impl Names<'_> {
-    /// A node with no name of its own, named alike in every run.
     fn unnamed(&self, label: &str) -> String {
-        stable(&[self.document, "node", self.place, label]).to_string()
+        unnamed_node(self.document, self.place, label)
+    }
+
+    fn node(&self, key: &str) -> &str {
+        self.nodes
+            .get(key)
+            .expect("the converter has named each node a version links")
     }
 }
 
@@ -112,7 +148,7 @@ impl Statement<'_> {
         match &self.subject {
             Subject::Record => into.extend(["<", names.record, ">"]),
             Subject::Version => into.extend(["<", names.version, ">"]),
-            Subject::Node(fragment) => into.extend(["<", names.version, "#", fragment, ">"]),
+            Subject::Node(key) => into.extend(["<", names.version, "#", names.node(key), ">"]),
             Subject::Arrival => into.push_str(names.arrival),
             Subject::Document => into.extend(["<", names.document, ">"]),
             Subject::Unnamed(label) => into.push_str(&names.unnamed(label)),
@@ -120,7 +156,7 @@ impl Statement<'_> {
         into.extend([" <", self.predicate, "> "]);
         match &self.object {
             Object::Term(term) => write!(into, "{term}").expect("a String takes any text"),
-            Object::Node(fragment) => into.extend(["<", names.version, "#", fragment, ">"]),
+            Object::Node(key) => into.extend(["<", names.version, "#", names.node(key), ">"]),
             Object::Unnamed(label) => into.push_str(&names.unnamed(label)),
         }
         into.push_str(" .\n");
@@ -432,20 +468,31 @@ fn of_every_record<'t>(
     }
 }
 
+/// What a version is named by, and the statements of its content.
+struct Named<'s, 't> {
+    version: String,
+    content: Vec<&'s Statement<'t>>,
+    nodes: crate::nodes::Named,
+}
+
 /// A version is named by its content: each statement about it one line, the version written as
-/// a placeholder, the lines in order and each once. Gives the name, and the statements in that
-/// order.
+/// a placeholder and each node by its name, the lines in order and each once.
 fn named_by_content<'s, 't>(
     statements: &'s [Statement<'t>],
     record: &Record,
     document: &str,
-) -> (String, Vec<&'s Statement<'t>>) {
+) -> Result<Named<'s, 't>, String> {
+    let nodes = name_nodes(statements, &|label| {
+        unnamed_node(document, &record.place, label)
+    })
+    .map_err(|why| format!("the record at {}: {why}", record.place))?;
     let unnamed = Names {
         record: &record.name,
         version: THIS_VERSION,
         arrival: "",
         document,
         place: &record.place,
+        nodes: &nodes.names,
     };
     let mut content: Vec<(String, &Statement)> = statements
         .iter()
@@ -460,20 +507,24 @@ fn named_by_content<'s, 't>(
     content.dedup_by(|one, other| one.0 == other.0);
     let hashed: String = content.iter().map(|(line, _)| line.as_str()).collect();
     let content = content.into_iter().map(|(_, statement)| statement);
-    (ni_name(hashed.as_bytes()), content.collect())
+    Ok(Named {
+        version: ni_name(hashed.as_bytes()),
+        content: content.collect(),
+        nodes,
+    })
 }
 
 /// A record's lines: what its rows wrote, its version's content, and how the version arrived,
 /// selected in the document by a JSON Pointer or, in an XML document, by XPath.
 fn arrived(
     statements: &[Statement],
-    content: &[&Statement],
+    named: &Named,
     record: &Record,
-    version: &str,
     document: &str,
     import: &str,
     namespaces: Option<&xml::Namespaces>,
 ) -> Lines {
+    let version = named.version.as_str();
     let arrival = stable(&[document, "arrival", version, &record.selector]).to_string();
     let selector = stable(&[document, "selector", version, &record.place]).to_string();
     let names = Names {
@@ -482,12 +533,13 @@ fn arrived(
         arrival: &arrival,
         document,
         place: &record.place,
+        nodes: &named.nodes.names,
     };
     let mut lines = Lines::default();
     let others = statements
         .iter()
         .filter(|statement| !statement.is_content());
-    for statement in others.chain(content.iter().copied()) {
+    for statement in others.chain(named.content.iter().copied()) {
         lines.statement(statement, &names);
     }
     let document = format!("<{document}>");
@@ -557,6 +609,7 @@ pub fn convert_asking(
     // the version whose name is least is kept, the first of them where they are the same, and
     // each other is a finding at its record, holding the kept version's name.
     let mut written: Vec<Lines> = Vec::new();
+    let mut merged_in: Vec<Vec<Merged>> = Vec::new();
     let mut kept: HashMap<&str, Kept> = HashMap::new();
     let not_kept = |at: &Record, kept: &str| Finding {
         gap: VERSION_NOT_KEPT.to_owned(),
@@ -610,31 +663,40 @@ pub fn convert_asking(
             ));
         }
         of_every_record(record, class, &mut statements, &mut findings);
-        let (version, content) = named_by_content(&statements, record, &named);
+        let mut content = named_by_content(&statements, record, &named)?;
         if let Some(earlier) = kept.get(record.name.as_str()) {
-            if earlier.version <= version {
+            if earlier.version <= content.version {
                 findings.push(not_kept(record, &earlier.version));
                 continue;
             }
-            findings.push(not_kept(earlier.record, &version));
+            findings.push(not_kept(earlier.record, &content.version));
             written[earlier.at] = Lines::default();
+            merged_in[earlier.at].clear();
         }
-        let lines = arrived(
-            &statements,
-            &content,
-            record,
-            &version,
-            &named,
-            &import,
-            namespaces,
-        );
+        let lines = arrived(&statements, &content, record, &named, &import, namespaces);
         let at = written.len();
         written.push(lines);
+        merged_in.push(
+            std::mem::take(&mut content.nodes.merged)
+                .into_iter()
+                .map(|merge| Merged {
+                    record: record.selector.clone(),
+                    table: table
+                        .source_type
+                        .as_deref()
+                        .unwrap_or(&table.kind)
+                        .to_owned(),
+                    link: merge.link,
+                    merged: merge.merged,
+                    kept: merge.kept,
+                })
+                .collect(),
+        );
         kept.insert(
             record.name.as_str(),
             Kept {
                 record,
-                version,
+                version: content.version,
                 at,
             },
         );
@@ -648,6 +710,8 @@ pub fn convert_asking(
         graph.count += lines.count;
     }
     described(adapter, &named, &import, &facts, &mut graph);
+    let mut merged: Vec<Merged> = merged_in.into_iter().flatten().collect();
+    findings.extend(merged.iter().filter_map(|merge| adapter.merged(merge)));
     lap("run the rows and name the versions", &mut clock);
 
     if asked.source_schema {
@@ -660,6 +724,9 @@ pub fn convert_asking(
         for finding in &mut findings {
             finding.record = xml::xpath(&finding.record, namespaces);
             finding.at = xml::xpath_within(&finding.at, namespaces);
+        }
+        for merge in &mut merged {
+            merge.record = xml::xpath(&merge.record, namespaces);
         }
     }
     if asked.not_carried {
@@ -685,6 +752,7 @@ pub fn convert_asking(
         graph: graph.text,
         triples: graph.count,
         findings,
+        merged,
         not_carried,
         records: kept.len(),
         timings,

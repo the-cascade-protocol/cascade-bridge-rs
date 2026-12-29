@@ -1,4 +1,5 @@
 use crate::codes::CodeSystems;
+use crate::convert::Merged;
 use crate::table::{On, Table};
 use crate::term::Term;
 use serde_json::Value;
@@ -115,7 +116,8 @@ pub struct Finding {
 pub enum Subject {
     Record,
     Version,
-    /// A node nested in the version, named by the version, `#` and this.
+    /// A node nested in the version, told from the others of the record by this key, which only
+    /// means something while the record is converted: the converter names the node by its content.
     Node(String),
     Arrival,
     /// The document the record was read from.
@@ -127,7 +129,8 @@ pub enum Subject {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Object {
     Term(Term),
-    /// A node nested in the version.
+    /// A node nested in the version, by the key its statements are written under. A statement
+    /// whose object is a node gives the node's parent, its link and its key together.
     Node(String),
     /// A node with no name of its own, told from the record's others by this.
     Unnamed(String),
@@ -300,4 +303,12 @@ pub trait Adapter {
     fn codes(&self) -> &CodeSystems;
     /// What this release of the adapter is named by, written as the plan of the conversion.
     fn release(&self) -> Release;
+    /// A finding for a node the converter merged into an earlier sibling, or none where the adapter
+    /// does not report that link. The merge's record is the raw selector, as the adapter gave it
+    /// (`Converted::merged` holds the XPath one for an XML source); its `table` says which kind of
+    /// record it came from. `at` is the place of the node merged, the adapter's to say from
+    /// the key it gave the node, as for any finding.
+    fn merged(&self, _merge: &Merged) -> Option<Finding> {
+        None
+    }
 }
