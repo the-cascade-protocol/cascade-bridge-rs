@@ -673,10 +673,15 @@ fn a_padded_time_of_the_document_is_named_by_its_property_under_the_document_and
 
 /// The document's name: the subject of the line that says it is an entity.
 fn document_name(graph: &str) -> String {
-    let said = " <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/prov#Entity> .";
+    let said =
+        " <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/prov#Entity> .";
     graph
         .lines()
-        .find_map(|line| line.strip_suffix(said)?.strip_prefix('<')?.strip_suffix('>'))
+        .find_map(|line| {
+            line.strip_suffix(said)?
+                .strip_prefix('<')?
+                .strip_suffix('>')
+        })
         .expect("the graph says what the document is")
         .to_owned()
 }
@@ -686,7 +691,10 @@ fn what_hangs_from_the_document_is_a_padded_time_of_one_property_and_nothing_els
     let node = |key: &str| format!("<{THIS_DOCUMENT}#{key}>");
     let padded = |key: &str, property: &str, written: &str| {
         [
-            format!("<{THIS_DOCUMENT}> <{CASCADE}paddedDateTime> {} .\n", node(key)),
+            format!(
+                "<{THIS_DOCUMENT}> <{CASCADE}paddedDateTime> {} .\n",
+                node(key)
+            ),
             format!(
                 "{} <{CASCADE}paddedDateTimeProperty> <{property}> .\n",
                 node(key)
@@ -700,17 +708,25 @@ fn what_hangs_from_the_document_is_a_padded_time_of_one_property_and_nothing_els
     let twin = padded("y", CREATED, "201308151030-0800");
     assert!(converted(&[one.clone(), twin].concat()).is_ok());
     let other = padded("y", CREATED, "201308151031-0800");
-    assert!(converted(&[one.clone(), other].concat())
-        .is_err_and(|why| why.contains("differ")));
-    let unnamed = format!("<{THIS_DOCUMENT}> <{CASCADE}paddedDateTime> {} .\n", node("x"));
+    assert!(converted(&[one.clone(), other].concat()).is_err_and(|why| why.contains("differ")));
+    let unnamed = format!(
+        "<{THIS_DOCUMENT}> <{CASCADE}paddedDateTime> {} .\n",
+        node("x")
+    );
     assert!(converted(&unnamed).is_err_and(|why| why.contains("no one property")));
     let two = [one.clone(), padded("x", "urn:example:other", "2013")].concat();
     assert!(converted(&two).is_err_and(|why| why.contains("no one property")));
-    let other_link = format!("<{THIS_DOCUMENT}> <{CASCADE}structuredDosage> {} .\n", node("x"));
+    let other_link = format!(
+        "<{THIS_DOCUMENT}> <{CASCADE}structuredDosage> {} .\n",
+        node("x")
+    );
     assert!(converted(&other_link).is_err_and(|why| why.contains("only a padded time")));
     let lost = format!("{} <{CASCADE}timeAsWritten> \"2013\" .\n", node("x"));
     assert!(converted(&lost).is_err_and(|why| why.contains("no document")));
-    let by_a_version = format!("{THIS_VERSION_NODE} <{CASCADE}paddedDateTime> {} .\n", node("x"));
+    let by_a_version = format!(
+        "{THIS_VERSION_NODE} <{CASCADE}paddedDateTime> {} .\n",
+        node("x")
+    );
     assert!(converted(&by_a_version).is_err_and(|why| why.contains("no document")));
     let by_a_blank_node = format!("<{THIS_DOCUMENT}> <{CASCADE}paddedDateTime> _:x .\n");
     assert!(converted(&by_a_blank_node).is_err_and(|why| why.contains("no version")));

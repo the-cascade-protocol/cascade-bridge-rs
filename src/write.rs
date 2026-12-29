@@ -41,6 +41,27 @@ pub fn padded_time<'t>(predicate: &'t str, as_written: &str, out: &mut Out<'_, '
     out.write_on(Subject::Node(node), TIME_AS_WRITTEN, term::text(as_written));
 }
 
+/// A time of the document that was padded to the second, kept as it was written: a node of the
+/// document that names the property and holds the source's text.
+pub fn document_padded_time<'t>(predicate: &'t str, as_written: &str, out: &mut Out<'_, 't>) {
+    let node = format!("padded-{}", local(predicate));
+    out.write_on(
+        Subject::Document,
+        PADDED_DATE_TIME,
+        Object::DocumentNode(node.clone()),
+    );
+    out.write_on(
+        Subject::DocumentNode(node.clone()),
+        PADDED_DATE_TIME_PROPERTY,
+        term::iri(predicate),
+    );
+    out.write_on(
+        Subject::DocumentNode(node),
+        TIME_AS_WRITTEN,
+        term::text(as_written),
+    );
+}
+
 /// Why a property has no value: a node of the version that names the property and holds the
 /// reason's code.
 pub fn absent_reason<'t>(predicate: &'t str, reason: &str, out: &mut Out<'_, 't>) {

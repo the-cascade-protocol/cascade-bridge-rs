@@ -122,6 +122,9 @@ pub enum Subject {
     Arrival,
     /// The document the record was read from.
     Document,
+    /// A node nested in the document, told from the others of the record by this key: the
+    /// converter names it.
+    DocumentNode(String),
     /// A node with no name of its own, told from the record's others by this.
     Unnamed(String),
 }
@@ -132,6 +135,8 @@ pub enum Object {
     /// A node nested in the version, by the key its statements are written under. A statement
     /// whose object is a node gives the node's parent, its link and its key together.
     Node(String),
+    /// A node nested in the document, by the key its statements are written under.
+    DocumentNode(String),
     /// A node with no name of its own, told from the record's others by this.
     Unnamed(String),
 }
