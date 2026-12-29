@@ -455,10 +455,18 @@ fn named(vector: &str) -> (String, Vec<String>) {
 #[test]
 fn each_node_vector_of_the_vocabulary_gives_its_version_and_every_node_its_name() {
     let vectors = node_vectors();
-    assert_eq!(vectors.len(), 8);
+    assert_eq!(vectors.len(), 9);
     let mut failures = Vec::new();
     for vector in &vectors {
-        let (version, lines) = version_of(&converted(&vector.input).unwrap().graph);
+        let record = TurtleParser::new()
+            .for_slice(&vector.input)
+            .map(|triple| triple.unwrap())
+            .find(|triple| triple.predicate.as_str() == SPECIALIZATION_OF)
+            .map(|triple| triple.object.to_string())
+            .expect("a version is of a record");
+        let record = record.trim_matches(['<', '>']);
+        let (version, lines) =
+            version_of_record(&converted_of(record, &vector.input).unwrap().graph, record);
         let mut expected: Vec<String> = vector.canonical.lines().map(str::to_owned).collect();
         expected.sort_unstable();
         if version != vector.name_of_version {

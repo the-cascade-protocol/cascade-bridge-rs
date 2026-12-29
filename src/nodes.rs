@@ -233,7 +233,7 @@ impl Tree<'_, '_> {
         for statement in statements {
             let predicate = statement.predicate.to_owned();
             let object = match &statement.object {
-                Object::Term(term) => Written::Text(term.to_string()),
+                Object::Term(term) => Written::Text(in_lower_case_tag(term).to_string()),
                 Object::Unnamed(label) => Written::Text((self.unnamed)(label)),
                 Object::Node(key) | Object::DocumentNode(key) => {
                     if !seen.insert((statement.predicate, key)) {
@@ -369,4 +369,20 @@ fn kebab(local: &str) -> String {
 /// The first 16 characters of the unpadded base64url SHA-256 of a node's lines.
 fn hash(lines: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(lines.as_bytes()))[..HASH_LENGTH].to_owned()
+}
+
+fn in_lower_case_tag(term: &Term) -> Term {
+    match term {
+        Term::Literal(literal) => match literal.language() {
+            Some(tag) if tag.bytes().any(|byte| byte.is_ascii_uppercase()) => {
+                oxrdf::Literal::new_language_tagged_literal_unchecked(
+                    literal.value(),
+                    tag.to_ascii_lowercase(),
+                )
+                .into()
+            }
+            _ => term.clone(),
+        },
+        _ => term.clone(),
+    }
 }
