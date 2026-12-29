@@ -13,6 +13,7 @@ use std::collections::{BTreeSet, HashMap};
 const PADDED_DATE_TIME: &str = "https://ns.cascadeprotocol.org/cascade#paddedDateTime";
 const PADDED_DATE_TIME_PROPERTY: &str =
     "https://ns.cascadeprotocol.org/cascade#paddedDateTimeProperty";
+const TIME_AS_WRITTEN: &str = "https://ns.cascadeprotocol.org/cascade#timeAsWritten";
 const VALUE_ABSENT_FOR_REASON: &str = "https://ns.cascadeprotocol.org/cascade#valueAbsentForReason";
 const ABSENT_VALUE_PROPERTY: &str = "https://ns.cascadeprotocol.org/cascade#absentValueProperty";
 /// How many characters of a node's hash its name holds.
@@ -125,7 +126,7 @@ impl Under {
 
 struct Tree<'s, 't> {
     under: Under,
-    version: Vec<&'s Statement<'t>>,
+    root: Vec<&'s Statement<'t>>,
     of_node: HashMap<&'s str, Vec<&'s Statement<'t>>>,
     unnamed: &'s dyn Fn(&str) -> String,
 }
@@ -164,7 +165,7 @@ impl<'s, 't> Tree<'s, 't> {
     ) -> Result<Tree<'s, 't>, String> {
         let mut tree = Tree {
             under,
-            version: Vec::new(),
+            root: Vec::new(),
             of_node: HashMap::new(),
             unnamed,
         };
@@ -180,7 +181,7 @@ impl<'s, 't> Tree<'s, 't> {
                 continue;
             };
             match parent {
-                None => tree.version.push(statement),
+                None => tree.root.push(statement),
                 Some(key) => tree.of_node.entry(key).or_default().push(statement),
             }
             if let Some(key) = under.linked(&statement.object) {
@@ -218,7 +219,7 @@ impl Tree<'_, '_> {
     /// their rows differ.
     fn gather(&self, node: Option<&str>) -> Result<Gathered, String> {
         let statements = match node {
-            None => &self.version,
+            None => &self.root,
             Some(key) => self.of_node.get(key).map_or(&[][..], Vec::as_slice),
         };
         let mut gathered = Gathered {
@@ -280,11 +281,12 @@ impl Tree<'_, '_> {
         Ok(gathered)
     }
 
-    /// A node: its step from the link it hangs from, and what stands in it.
+    /// A node: its step from the link it hangs from, and what stands in it. A node may hang from
+    /// the document or from a node of the document, and only a padded time hangs from either.
     fn settle(&self, key: &str, link: &str) -> Result<Settled, String> {
         if self.under == Under::Document && link != PADDED_DATE_TIME {
             return Err(format!(
-                "the node {key} hangs from the document by {link}: only a padded time does"
+                "the node {key} hangs from the document or a node of it by {link}: only a padded time does"
             ));
         }
         let mut gathered = self.gather(Some(key))?;
@@ -293,7 +295,11 @@ impl Tree<'_, '_> {
         lines.dedup();
         let lines: String = lines.concat();
         let step = match link {
-            PADDED_DATE_TIME => self.property_step("padded-", key, PADDED_DATE_TIME_PROPERTY)?,
+            PADDED_DATE_TIME => {
+                let step = self.property_step("padded-", key, PADDED_DATE_TIME_PROPERTY)?;
+                self.one_text(key)?;
+                step
+            }
             VALUE_ABSENT_FOR_REASON => self.property_step("absent-", key, ABSENT_VALUE_PROPERTY)?,
             _ => format!("{}-{}", kebab(local(link)), hash(&lines)),
         };
@@ -305,6 +311,24 @@ impl Tree<'_, '_> {
             keys: gathered.keys,
             merged: gathered.merged,
         })
+    }
+
+    /// A padded time says one text: `cascade:timeAsWritten` has a maximum of one. The same text
+    /// said twice is one line.
+    fn one_text(&self, key: &str) -> Result<(), String> {
+        let mut texts = BTreeSet::new();
+        for statement in self.of_node.get(key).into_iter().flatten() {
+            if statement.predicate == TIME_AS_WRITTEN {
+                texts.insert(format!("{:?}", statement.object));
+            }
+        }
+        if texts.len() > 1 {
+            return Err(format!(
+                "the node {key} is a padded time that says {} texts: it says one",
+                texts.len()
+            ));
+        }
+        Ok(())
     }
 
     /// A node that stands for one property of its parent is named by the property.

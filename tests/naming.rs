@@ -762,7 +762,10 @@ fn what_hangs_from_the_document_is_a_padded_time_of_one_property_and_nothing_els
 fn a_padded_time_of_one_property_in_two_texts_is_refused_on_the_document_and_on_a_version_and_in_one_text_is_one_line(
 ) {
     let times = |times: &str| {
-        converted_document(RECORD, json!({ "kind": "version", "nt": "", "times": times }))
+        converted_document(
+            RECORD,
+            json!({ "kind": "version", "nt": "", "times": times }),
+        )
     };
     for on in ["document", "version"] {
         assert!(times(&format!("{on}:201308151030-0800")).is_ok());
