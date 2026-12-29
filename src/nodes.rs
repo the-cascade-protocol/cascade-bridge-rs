@@ -13,6 +13,7 @@ use std::collections::{BTreeSet, HashMap};
 const PADDED_DATE_TIME: &str = "https://ns.cascadeprotocol.org/cascade#paddedDateTime";
 const PADDED_DATE_TIME_PROPERTY: &str =
     "https://ns.cascadeprotocol.org/cascade#paddedDateTimeProperty";
+const TIME_AS_WRITTEN: &str = "https://ns.cascadeprotocol.org/cascade#timeAsWritten";
 const VALUE_ABSENT_FOR_REASON: &str = "https://ns.cascadeprotocol.org/cascade#valueAbsentForReason";
 const ABSENT_VALUE_PROPERTY: &str = "https://ns.cascadeprotocol.org/cascade#absentValueProperty";
 /// How many characters of a node's hash its name holds.
@@ -27,11 +28,13 @@ pub(crate) struct Merge {
     pub(crate) kept: String,
 }
 
-/// What names the nodes of one version give.
+/// What names the nodes of one version give, and the nodes the record writes under its document.
 #[derive(Debug, Default)]
 pub(crate) struct Named {
     /// Each node's key, and its name from the version: written after `#`.
     pub(crate) names: HashMap<String, String>,
+    /// Each node of the document's key, and its name from the document: written after `#`.
+    pub(crate) document: HashMap<String, String>,
     /// Each node merged into an earlier sibling that holds the same, outermost first.
     pub(crate) merged: Vec<Merge>,
 }
@@ -85,66 +88,64 @@ struct Settled {
     merged: Vec<Merge>,
 }
 
+/// What a node hangs from: the version, or the document the record was read from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Under {
+    Version,
+    Document,
+}
+
+impl Under {
+    /// Where a subject stands in what hangs from this: at the root, at a node, or outside it.
+    fn parent(self, subject: &Subject) -> Option<Option<&str>> {
+        match (self, subject) {
+            (Under::Version, Subject::Version) | (Under::Document, Subject::Document) => Some(None),
+            (Under::Version, Subject::Node(key))
+            | (Under::Document, Subject::DocumentNode(key)) => Some(Some(key)),
+            _ => None,
+        }
+    }
+
+    /// The key of the node an object links in what hangs from this.
+    fn linked(self, object: &Object) -> Option<&str> {
+        match (self, object) {
+            (Under::Version, Object::Node(key)) | (Under::Document, Object::DocumentNode(key)) => {
+                Some(key)
+            }
+            _ => None,
+        }
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            Under::Version => "version",
+            Under::Document => "document",
+        }
+    }
+}
+
 struct Tree<'s, 't> {
-    version: Vec<&'s Statement<'t>>,
+    under: Under,
+    root: Vec<&'s Statement<'t>>,
     of_node: HashMap<&'s str, Vec<&'s Statement<'t>>>,
     unnamed: &'s dyn Fn(&str) -> String,
 }
 
-/// The name of every node the statements about a version hold. `unnamed` writes a node with no
-/// name of its own as it is written.
+/// The name of every node the statements about a version, and about its document, hold.
+/// `unnamed` writes a node with no name of its own as it is written.
 pub(crate) fn name_nodes(
     statements: &[Statement],
     unnamed: &dyn Fn(&str) -> String,
 ) -> Result<Named, String> {
-    let mut tree = Tree {
-        version: Vec::new(),
-        of_node: HashMap::new(),
-        unnamed,
-    };
-    let mut linked: HashMap<&str, (Option<&str>, &str)> = HashMap::new();
-    for statement in statements {
-        let parent = match &statement.subject {
-            Subject::Version => {
-                tree.version.push(statement);
-                None
-            }
-            Subject::Node(key) => {
-                tree.of_node
-                    .entry(key.as_str())
-                    .or_default()
-                    .push(statement);
-                Some(key.as_str())
-            }
-            _ => {
-                if let Object::Node(key) = &statement.object {
-                    return Err(format!(
-                        "the node {key} is linked from what is no version and no node"
-                    ));
-                }
-                continue;
-            }
-        };
-        if let Object::Node(key) = &statement.object {
-            let place = (parent, statement.predicate);
-            if *linked.entry(key.as_str()).or_insert(place) != place {
-                return Err(format!(
-                    "the node {key} is linked from two places: no two parents share a node"
-                ));
-            }
-        }
-    }
-    let version = tree.gather(None)?;
-    let mut names = HashMap::with_capacity(version.keys.len());
-    for (key, at) in version.keys {
-        names.insert(key, at[1..].to_owned());
-    }
-    if let Some(key) = tree.of_node.keys().find(|key| !names.contains_key(**key)) {
-        return Err(format!("the node {key} is linked from no version"));
-    }
+    let of_version = Tree::of(statements, unnamed, Under::Version)?;
+    let of_document = Tree::of(statements, unnamed, Under::Document)?;
+    let (names, mut merged) = of_version.names()?;
+    let (document, of_document) = of_document.names()?;
+    merged.extend(of_document);
     Ok(Named {
         names,
-        merged: version.merged,
+        document,
+        merged,
     })
 }
 
@@ -154,13 +155,71 @@ struct Gathered {
     merged: Vec<Merge>,
 }
 
+impl<'s, 't> Tree<'s, 't> {
+    /// The statements that hang from the version or from the document, told by their subject.
+    /// A node linked from what is not of the tree, or from two places, is refused.
+    fn of(
+        statements: &'s [Statement<'t>],
+        unnamed: &'s dyn Fn(&str) -> String,
+        under: Under,
+    ) -> Result<Tree<'s, 't>, String> {
+        let mut tree = Tree {
+            under,
+            root: Vec::new(),
+            of_node: HashMap::new(),
+            unnamed,
+        };
+        let mut linked: HashMap<&str, (Option<&str>, &str)> = HashMap::new();
+        for statement in statements {
+            let Some(parent) = under.parent(&statement.subject) else {
+                if let Some(key) = under.linked(&statement.object) {
+                    return Err(format!(
+                        "the node {key} is linked from what is no {} and no node",
+                        under.word()
+                    ));
+                }
+                continue;
+            };
+            match parent {
+                None => tree.root.push(statement),
+                Some(key) => tree.of_node.entry(key).or_default().push(statement),
+            }
+            if let Some(key) = under.linked(&statement.object) {
+                let place = (parent, statement.predicate);
+                if *linked.entry(key).or_insert(place) != place {
+                    return Err(format!(
+                        "the node {key} is linked from two places: no two parents share a node"
+                    ));
+                }
+            }
+        }
+        Ok(tree)
+    }
+
+    /// The name of every node of the tree, and each node merged into an earlier sibling.
+    fn names(&self) -> Result<(HashMap<String, String>, Vec<Merge>), String> {
+        let gathered = self.gather(None)?;
+        let mut names = HashMap::with_capacity(gathered.keys.len());
+        for (key, at) in gathered.keys {
+            names.insert(key, at[1..].to_owned());
+        }
+        if let Some(key) = self.of_node.keys().find(|key| !names.contains_key(**key)) {
+            return Err(format!(
+                "the node {key} is linked from no {}",
+                self.under.word()
+            ));
+        }
+        Ok((names, gathered.merged))
+    }
+}
+
 impl Tree<'_, '_> {
     /// The rows of the version (`None`) or of one node, and of every node under it, each of
     /// those moved down by its step. Two siblings of one name are one, and are refused where
     /// their rows differ.
     fn gather(&self, node: Option<&str>) -> Result<Gathered, String> {
         let statements = match node {
-            None => &self.version,
+            None => &self.root,
             Some(key) => self.of_node.get(key).map_or(&[][..], Vec::as_slice),
         };
         let mut gathered = Gathered {
@@ -176,7 +235,7 @@ impl Tree<'_, '_> {
             let object = match &statement.object {
                 Object::Term(term) => Written::Text(term.to_string()),
                 Object::Unnamed(label) => Written::Text((self.unnamed)(label)),
-                Object::Node(key) => {
+                Object::Node(key) | Object::DocumentNode(key) => {
                     if !seen.insert((statement.predicate, key)) {
                         continue;
                     }
@@ -222,15 +281,25 @@ impl Tree<'_, '_> {
         Ok(gathered)
     }
 
-    /// A node: its step from the link it hangs from, and what stands in it.
+    /// A node: its step from the link it hangs from, and what stands in it. A node may hang from
+    /// the document or from a node of the document, and only a padded time hangs from either.
     fn settle(&self, key: &str, link: &str) -> Result<Settled, String> {
+        if self.under == Under::Document && link != PADDED_DATE_TIME {
+            return Err(format!(
+                "the node {key} hangs from the document or a node of it by {link}: only a padded time does"
+            ));
+        }
         let mut gathered = self.gather(Some(key))?;
         let mut lines: Vec<String> = gathered.rows.iter().map(Row::line).collect();
         lines.sort_unstable();
         lines.dedup();
         let lines: String = lines.concat();
         let step = match link {
-            PADDED_DATE_TIME => self.property_step("padded-", key, PADDED_DATE_TIME_PROPERTY)?,
+            PADDED_DATE_TIME => {
+                let step = self.property_step("padded-", key, PADDED_DATE_TIME_PROPERTY)?;
+                self.one_text(key)?;
+                step
+            }
             VALUE_ABSENT_FOR_REASON => self.property_step("absent-", key, ABSENT_VALUE_PROPERTY)?,
             _ => format!("{}-{}", kebab(local(link)), hash(&lines)),
         };
@@ -242,6 +311,24 @@ impl Tree<'_, '_> {
             keys: gathered.keys,
             merged: gathered.merged,
         })
+    }
+
+    /// A padded time says one text: `cascade:timeAsWritten` has a maximum of one. The same text
+    /// said twice is one line.
+    fn one_text(&self, key: &str) -> Result<(), String> {
+        let mut texts = BTreeSet::new();
+        for statement in self.of_node.get(key).into_iter().flatten() {
+            if statement.predicate == TIME_AS_WRITTEN {
+                texts.insert(format!("{:?}", statement.object));
+            }
+        }
+        if texts.len() > 1 {
+            return Err(format!(
+                "the node {key} is a padded time that says {} texts: it says one",
+                texts.len()
+            ));
+        }
+        Ok(())
     }
 
     /// A node that stands for one property of its parent is named by the property.

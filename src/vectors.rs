@@ -148,6 +148,7 @@ pub fn run(
             document: "document",
             place: "",
             nodes: &nodes.names,
+            document_nodes: &nodes.document,
         };
         let written: BTreeSet<String> = statements
             .iter()

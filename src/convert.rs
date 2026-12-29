@@ -123,6 +123,8 @@ pub(crate) struct Names<'a> {
     pub(crate) place: &'a str,
     /// Each node's key, and its name after the version's `#`.
     pub(crate) nodes: &'a HashMap<String, String>,
+    /// Each node of the document's key, and its name after the document's `#`.
+    pub(crate) document_nodes: &'a HashMap<String, String>,
 }
 
 /// A node with no name of its own, named alike in every run.
@@ -140,6 +142,12 @@ impl Names<'_> {
             .get(key)
             .expect("the converter has named each node a version links")
     }
+
+    fn document_node(&self, key: &str) -> &str {
+        self.document_nodes
+            .get(key)
+            .expect("the converter has named each node the document links")
+    }
 }
 
 impl Statement<'_> {
@@ -151,12 +159,18 @@ impl Statement<'_> {
             Subject::Node(key) => into.extend(["<", names.version, "#", names.node(key), ">"]),
             Subject::Arrival => into.push_str(names.arrival),
             Subject::Document => into.extend(["<", names.document, ">"]),
+            Subject::DocumentNode(key) => {
+                into.extend(["<", names.document, "#", names.document_node(key), ">"]);
+            }
             Subject::Unnamed(label) => into.push_str(&names.unnamed(label)),
         }
         into.extend([" <", self.predicate, "> "]);
         match &self.object {
             Object::Term(term) => write!(into, "{term}").expect("a String takes any text"),
             Object::Node(key) => into.extend(["<", names.version, "#", names.node(key), ">"]),
+            Object::DocumentNode(key) => {
+                into.extend(["<", names.document, "#", names.document_node(key), ">"]);
+            }
             Object::Unnamed(label) => into.push_str(&names.unnamed(label)),
         }
         into.push_str(" .\n");
@@ -493,6 +507,7 @@ fn named_by_content<'s, 't>(
         document,
         place: &record.place,
         nodes: &nodes.names,
+        document_nodes: &nodes.document,
     };
     let mut content: Vec<(String, &Statement)> = statements
         .iter()
@@ -534,6 +549,7 @@ fn arrived(
         document,
         place: &record.place,
         nodes: &named.nodes.names,
+        document_nodes: &named.nodes.document,
     };
     let mut lines = Lines::default();
     let others = statements
