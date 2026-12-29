@@ -39,6 +39,15 @@ jobs:
           path: cascade-vocabulary
           sparse-checkout: tests/vectors/naming
           persist-credentials: false
+      # And the vocabulary's main: a later commit there that changes a vector fails the copies too.
+      - uses: actions/checkout@v7
+        with:
+          repository: the-cascade-protocol/cascade-vocabulary
+          ref: main
+          path: cascade-vocabulary-main
+          sparse-checkout: tests/vectors/naming
+          persist-credentials: false
       - run: cargo test --locked
         env:
           CASCADE_VOCABULARY: ${{ github.workspace }}/cascade-vocabulary
+          CASCADE_VOCABULARY_MAIN: ${{ github.workspace }}/cascade-vocabulary-main

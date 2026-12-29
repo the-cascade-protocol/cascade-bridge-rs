@@ -304,7 +304,9 @@ pub trait Adapter {
     /// What this release of the adapter is named by, written as the plan of the conversion.
     fn release(&self) -> Release;
     /// A finding for a node the converter merged into an earlier sibling, or none where the adapter
-    /// does not report that link. `at` is the place of the node merged, the adapter's to say from
+    /// does not report that link. The merge's record is the raw selector, as the adapter gave it
+    /// (`Converted::merged` holds the XPath one for an XML source); its `table` says which kind of
+    /// record it came from. `at` is the place of the node merged, the adapter's to say from
     /// the key it gave the node, as for any finding.
     fn merged(&self, _merge: &Merged) -> Option<Finding> {
         None

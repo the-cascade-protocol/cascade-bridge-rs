@@ -12,8 +12,6 @@ use std::path::{Path, PathBuf};
 
 const FROM_DOCUMENT: &str = "https://ns.cascadeprotocol.org/cascade#RecordFromDocumentNamingRule";
 const CONTAINED: &str = "https://ns.cascadeprotocol.org/cascade#ContainedRecordNamingRule";
-const DOCUMENT: &str = "ni:///sha-256;K96dQ7NMCx_qaokgjdYAocBi7_dSJVtKQmYSfWR4rRc";
-const CONTAINER: &str = "urn:uuid:7435b3b8-2d93-8912-9d48-940c5870dc81";
 
 #[test]
 fn octets_are_named_by_their_sha_256_in_base64url_without_padding() {
@@ -25,47 +23,39 @@ fn octets_are_named_by_their_sha_256_in_base64url_without_padding() {
 }
 
 #[test]
-fn a_record_from_a_document_is_named_by_the_document_and_its_selector() {
-    assert_eq!(
-        record_name(FROM_DOCUMENT, &[DOCUMENT, "/entry/3"]),
-        "urn:uuid:4404ca96-5724-8b33-a5b8-9ee8c40c53d1"
-    );
-}
-
-#[test]
-fn a_bar_in_an_input_is_escaped_so_two_splits_of_one_text_differ() {
-    assert_eq!(
-        record_name(FROM_DOCUMENT, &[DOCUMENT, "a|b"]),
-        "urn:uuid:e4781240-2d1f-8eb6-94c0-0127fe578fef"
-    );
-    assert_eq!(
-        record_name(FROM_DOCUMENT, &[&format!("{DOCUMENT}|a"), "b"]),
-        "urn:uuid:608215e3-c82f-8360-be03-a82af1668f5a"
-    );
-}
-
-#[test]
-fn a_percent_is_escaped_first_so_a_written_escape_differs_from_a_bar() {
-    assert_eq!(
-        record_name(FROM_DOCUMENT, &[DOCUMENT, "a%7Cb"]),
-        "urn:uuid:ddbdfd9c-e3d2-8fcb-a70e-3017c6bcba28"
-    );
-}
-
-#[test]
-fn a_contained_record_is_named_by_its_container_the_containers_version_and_its_id() {
-    assert_eq!(
-        record_name(CONTAINED, &[CONTAINER, "3", "r1"]),
-        "urn:uuid:69f0ceda-f508-84a6-a393-9a2e67d62b11"
-    );
-    assert_eq!(
-        record_name(CONTAINED, &[CONTAINER, "", "r1"]),
-        "urn:uuid:8c53f9d3-783c-8a5b-a8a7-c303c43ffa40"
-    );
-    assert_eq!(
-        record_name(CONTAINED, &[CONTAINER, "3", "r|1%"]),
-        "urn:uuid:d113c40a-3c47-891f-8772-ba63a909ae6c"
-    );
+fn each_record_name_vector_of_the_vocabulary_gives_its_name() {
+    let triples = manifest();
+    let mut failures = Vec::new();
+    let mut checked = 0;
+    for rule in [FROM_DOCUMENT, CONTAINED] {
+        for entry in entries(&triples, rule) {
+            let action = inside(one(&triples, &entry, &format!("{MANIFEST}action")));
+            let result = inside(one(&triples, &entry, &format!("{MANIFEST}result")));
+            let mut inputs = Vec::new();
+            let mut at = one(&triples, &action, &format!("{BRIDGE}nameInputs"));
+            while at.to_string() != format!("<{RDF}nil>") {
+                let cell = inside(at);
+                let Term::Literal(input) = one(&triples, &cell, &format!("{RDF}first")) else {
+                    panic!("a name input is a literal");
+                };
+                inputs.push(input.value().to_owned());
+                at = one(&triples, &cell, &format!("{RDF}rest"));
+            }
+            let Term::NamedNode(expected) =
+                one(&triples, &result, &format!("{BRIDGE}expectedName"))
+            else {
+                panic!("an expected name is an IRI");
+            };
+            let inputs: Vec<&str> = inputs.iter().map(String::as_str).collect();
+            let name = record_name(rule, &inputs);
+            if name != expected.as_str() {
+                failures.push(format!("{entry}: {name}, not {expected}"));
+            }
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 8, "the vocabulary's record name vectors");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// Every file of `folder`, by its path from `folder`.
@@ -81,16 +71,32 @@ fn files_of(folder: &Path, from: &Path, found: &mut Vec<PathBuf>) {
 }
 
 /// The vectors in `tests/naming/` are copies of the vocabulary's `tests/vectors/naming/` at the
-/// commit `vocabulary-rev` names. CI checks that commit out and sets `CASCADE_VOCABULARY` to it;
-/// a copy that differs from it fails here. Where the variable is not set, the check is not run.
+/// commit `vocabulary-rev` names, and the vocabulary's `main` has the same. CI checks both out and
+/// sets `CASCADE_VOCABULARY` to the commit and `CASCADE_VOCABULARY_MAIN` to main; a copy that
+/// differs from either fails here. The second check is red until the vocabulary's main holds
+/// the commit's vectors. Where a variable is not set, its check is not run, unless `CI` is set:
+/// then a missing variable fails, so a renamed variable cannot turn the check off unseen.
 #[test]
 fn the_copies_of_the_vocabularys_naming_vectors_are_the_vocabularys_at_the_named_commit() {
+    drift_from("CASCADE_VOCABULARY", "at the commit vocabulary-rev names");
+}
+
+#[test]
+fn the_copies_of_the_vocabularys_naming_vectors_are_the_vocabularys_on_its_main() {
+    drift_from("CASCADE_VOCABULARY_MAIN", "on its main");
+}
+
+fn drift_from(variable: &str, said: &str) {
     let ours = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/naming");
     let rev = std::fs::read_to_string(ours.join("vocabulary-rev")).unwrap();
     let rev = rev.trim();
     assert_eq!(rev.len(), 40, "vocabulary-rev holds a full commit hash");
-    let Some(vocabulary) = std::env::var_os("CASCADE_VOCABULARY") else {
-        eprintln!("CASCADE_VOCABULARY is not set: the copies were not compared with {rev}");
+    let Some(vocabulary) = std::env::var_os(variable) else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "CI is set and {variable} is not: the copies would be compared with nothing"
+        );
+        eprintln!("{variable} is not set: the copies were not compared {said}");
         return;
     };
     let theirs = Path::new(&vocabulary).join("tests/vectors/naming");
@@ -108,7 +114,7 @@ fn the_copies_of_the_vocabularys_naming_vectors_are_the_vocabularys_at_the_named
         .collect();
     assert!(
         drifted.is_empty(),
-        "tests/naming differs from the vocabulary's tests/vectors/naming at {rev}: {}",
+        "tests/naming ({rev}) differs from the vocabulary's tests/vectors/naming {said}: {}",
         drifted.join(", ")
     );
 }
@@ -119,11 +125,19 @@ const SPECIALIZATION_OF: &str = "http://www.w3.org/ns/prov#specializationOf";
 const NESTED_NODE_RULE: &str = "https://ns.cascadeprotocol.org/cascade#NestedNodeNamingRule";
 const BRIDGE: &str = "https://ns.cascadeprotocol.org/bridge/v1-draft#";
 const MANIFEST: &str = "http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#";
+const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+const VERSION_RULE: &str = "https://ns.cascadeprotocol.org/cascade#VersionNamingRule";
 
 /// A rule of this file's own: its value is the N-Triples of a version, written as an adapter
 /// hands it over: the version `urn:cascade:this-version`, each node a blank node whose label is
 /// a key local to the arrival. The rule writes each as the converter is given it.
 struct Replay;
+
+/// The key of a node written as a fragment of the version, as the vocabulary's version vectors
+/// write theirs.
+fn fragment(iri: &str) -> Option<&str> {
+    iri.strip_prefix("urn:cascade:this-version#")
+}
 
 impl Replay {
     fn make(_: &mut Params) -> Result<Box<dyn Rule>, String> {
@@ -141,6 +155,9 @@ impl Rule for Replay {
                     Subject::Version
                 }
                 NamedOrBlankNode::BlankNode(node) => Subject::Node(node.as_str().to_owned()),
+                NamedOrBlankNode::NamedNode(node) if fragment(node.as_str()).is_some() => {
+                    Subject::Node(fragment(node.as_str()).unwrap().to_owned())
+                }
                 other => panic!("{other} is no version and no node"),
             };
             if matches!(subject, Subject::Version) && triple.predicate.as_str() == SPECIALIZATION_OF
@@ -151,6 +168,9 @@ impl Rule for Replay {
                 Box::leak(triple.predicate.into_string().into_boxed_str());
             let object = match triple.object {
                 Term::BlankNode(node) => Object::Node(node.as_str().to_owned()),
+                Term::NamedNode(node) if fragment(node.as_str()).is_some() => {
+                    Object::Node(fragment(node.as_str()).unwrap().to_owned())
+                }
                 term => Object::Term(term),
             };
             out.write_on(subject, predicate, object);
@@ -174,6 +194,7 @@ rows:
 ";
 
 struct Replayed {
+    record: String,
     tables: Vec<Table>,
     codes: CodeSystems,
 }
@@ -186,7 +207,7 @@ impl Adapter for Replayed {
     fn records<'d>(&self, document: &'d Value, _: &Source) -> (Vec<Record<'d>>, Index<'d>) {
         let record = Record {
             table: 0,
-            name: RECORD.to_owned(),
+            name: self.record.clone(),
             selector: "/items/0".to_owned(),
             step: String::new(),
             envelope: &document["items"][0],
@@ -215,7 +236,13 @@ impl Adapter for Replayed {
 
 /// The version of one record, given as N-Triples, converted.
 fn converted(nt: &str) -> Result<Converted, String> {
+    converted_of(RECORD, nt)
+}
+
+/// The same, of the record `record`.
+fn converted_of(record: &str, nt: &str) -> Result<Converted, String> {
     let adapter = Replayed {
+        record: record.to_owned(),
         tables: Table::load(&[VERSION.to_owned()], &[("ex", "urn:example#")], &rules).unwrap(),
         codes: CodeSystems::default(),
     };
@@ -227,7 +254,11 @@ fn converted(nt: &str) -> Result<Converted, String> {
 /// written `urn:cascade:this-version` and in code point order, as the vocabulary's `.nq` files
 /// hold them.
 fn version_of(graph: &str) -> (String, Vec<String>) {
-    let said = format!("> <{SPECIALIZATION_OF}> <{RECORD}> .");
+    version_of_record(graph, RECORD)
+}
+
+fn version_of_record(graph: &str, record: &str) -> (String, Vec<String>) {
+    let said = format!("> <{SPECIALIZATION_OF}> <{record}> .");
     let version = graph
         .lines()
         .find_map(|line| line.strip_suffix(said.as_str())?.strip_prefix('<'))
@@ -250,58 +281,87 @@ struct Vector {
     canonical: String,
 }
 
-fn node_vectors() -> Vec<Vector> {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/naming");
-    let manifest = std::fs::read_to_string(folder.join("manifest.ttl")).unwrap();
-    let triples: Vec<Triple> = TurtleParser::new()
+fn folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/naming")
+}
+
+/// The triples of the copied manifest.
+fn manifest() -> Vec<Triple> {
+    let manifest = std::fs::read_to_string(folder().join("manifest.ttl")).unwrap();
+    TurtleParser::new()
         .with_base_iri("file:///")
         .unwrap()
         .for_slice(&manifest)
         .map(|triple| triple.unwrap())
-        .collect();
-    let one = |subject: &NamedOrBlankNode, predicate: &str| -> Term {
-        let mut found = triples
-            .iter()
-            .filter(|triple| triple.subject == *subject && triple.predicate.as_str() == predicate)
-            .map(|triple| triple.object.clone());
-        let term = found
-            .next()
-            .unwrap_or_else(|| panic!("{subject} has no {predicate}"));
-        assert!(found.next().is_none(), "{subject} has two {predicate}");
-        term
-    };
-    let inside = |term: Term| match term {
+        .collect()
+}
+
+/// The one object of `subject`'s `predicate`.
+fn one(triples: &[Triple], subject: &NamedOrBlankNode, predicate: &str) -> Term {
+    let mut found = triples
+        .iter()
+        .filter(|triple| triple.subject == *subject && triple.predicate.as_str() == predicate)
+        .map(|triple| triple.object.clone());
+    let term = found
+        .next()
+        .unwrap_or_else(|| panic!("{subject} has no {predicate}"));
+    assert!(found.next().is_none(), "{subject} has two {predicate}");
+    term
+}
+
+fn inside(term: Term) -> NamedOrBlankNode {
+    match term {
         Term::BlankNode(node) => NamedOrBlankNode::BlankNode(node),
+        Term::NamedNode(node) => NamedOrBlankNode::NamedNode(node),
         other => panic!("{other} is no node"),
-    };
-    let text_of = |folder: &Path, term: Term| match term {
+    }
+}
+
+/// The entries of the manifest named by `rule`, in file order.
+fn entries(triples: &[Triple], rule: &str) -> Vec<NamedOrBlankNode> {
+    let rule = format!("<{rule}>");
+    let predicate = format!("{BRIDGE}namingRule");
+    triples
+        .iter()
+        .filter(|triple| {
+            triple.predicate.as_str() == predicate && triple.object.to_string() == rule
+        })
+        .map(|triple| triple.subject.clone())
+        .collect()
+}
+
+fn text_of(term: Term) -> String {
+    match term {
         Term::NamedNode(iri) => {
-            std::fs::read_to_string(folder.join(iri.as_str().strip_prefix("file:///").unwrap()))
+            std::fs::read_to_string(folder().join(iri.as_str().strip_prefix("file:///").unwrap()))
                 .unwrap()
         }
         other => panic!("{other} is no file"),
-    };
-    let rule = format!("<{NESTED_NODE_RULE}>");
+    }
+}
+
+fn literal_of(term: Term) -> String {
+    match term {
+        Term::Literal(name) => name.value().to_owned(),
+        other => panic!("{other} is no literal"),
+    }
+}
+
+fn node_vectors() -> Vec<Vector> {
+    let triples = manifest();
     let mut vectors = Vec::new();
-    for triple in &triples {
-        let named = triple.predicate.as_str() == format!("{BRIDGE}namingRule");
-        if !named || triple.object.to_string() != rule {
-            continue;
-        }
-        let entry = &triple.subject;
-        let action = inside(one(entry, &format!("{MANIFEST}action")));
-        let result = inside(one(entry, &format!("{MANIFEST}result")));
-        let Term::NamedNode(expected) = one(&result, &format!("{BRIDGE}expectedName")) else {
+    for entry in entries(&triples, NESTED_NODE_RULE) {
+        let action = inside(one(&triples, &entry, &format!("{MANIFEST}action")));
+        let result = inside(one(&triples, &entry, &format!("{MANIFEST}result")));
+        let Term::NamedNode(expected) = one(&triples, &result, &format!("{BRIDGE}expectedName"))
+        else {
             panic!("an expected name is an IRI");
         };
-        let Term::Literal(name) = one(entry, &format!("{MANIFEST}name")) else {
-            panic!("a name is a literal");
-        };
         vectors.push(Vector {
-            name: name.value().to_owned(),
-            input: text_of(&folder, one(&action, &format!("{BRIDGE}input"))),
+            name: literal_of(one(&triples, &entry, &format!("{MANIFEST}name"))),
+            input: text_of(one(&triples, &action, &format!("{BRIDGE}input"))),
             name_of_version: expected.into_string(),
-            canonical: text_of(&folder, one(&result, &format!("{BRIDGE}canonicalContent"))),
+            canonical: text_of(one(&triples, &result, &format!("{BRIDGE}canonicalContent"))),
         });
     }
     vectors.sort_by(|one, other| one.name.cmp(&other.name));
@@ -341,6 +401,44 @@ fn each_node_vector_of_the_vocabulary_gives_its_version_and_every_node_its_name(
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// The vocabulary's vectors of `cascade:VersionNamingRule`: each version's name, from the version's
+/// own N-Triples, the record it is of taken from them.
+#[test]
+fn each_version_vector_of_the_vocabulary_gives_its_version_its_name() {
+    let triples = manifest();
+    let mut failures = Vec::new();
+    let mut checked = 0;
+    for entry in entries(&triples, VERSION_RULE) {
+        let name = literal_of(one(&triples, &entry, &format!("{MANIFEST}name")));
+        // Its node names are pre-named by design (`#identifier-1`, not N3's form, which this
+        // converter gives every node it is handed), so it names the version rule alone.
+        if name == "version-nested-identifiers" {
+            continue;
+        }
+        let action = inside(one(&triples, &entry, &format!("{MANIFEST}action")));
+        let result = inside(one(&triples, &entry, &format!("{MANIFEST}result")));
+        let Term::NamedNode(expected) = one(&triples, &result, &format!("{BRIDGE}expectedName"))
+        else {
+            panic!("an expected name is an IRI");
+        };
+        let input = text_of(one(&triples, &action, &format!("{BRIDGE}input")));
+        let record = TurtleParser::new()
+            .for_slice(&input)
+            .map(|triple| triple.unwrap())
+            .find(|triple| triple.predicate.as_str() == SPECIALIZATION_OF)
+            .map(|triple| triple.object.to_string())
+            .expect("a version is of a record");
+        let record = record.trim_matches(['<', '>']);
+        let (version, _) = version_of_record(&converted_of(record, &input).unwrap().graph, record);
+        if version != expected.as_str() {
+            failures.push(format!("{name}: {version}, not {expected}"));
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 6, "the vocabulary's version vectors, but one");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
@@ -413,6 +511,7 @@ fn identical_siblings_are_reported_as_merged_by_the_keys_the_adapter_gave_and_no
         converted.merged,
         [Merged {
             record: "/items/0".to_owned(),
+            table: "version".to_owned(),
             link: format!("{CASCADE}structuredDosage"),
             merged: "second".to_owned(),
             kept: "first".to_owned(),

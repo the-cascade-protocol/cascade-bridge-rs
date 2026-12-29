@@ -54,8 +54,14 @@ pub struct Asked {
 /// content: the two are one node in the graph. The keys are the ones the adapter gave the nodes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Merged {
-    /// The record's selector.
+    /// The record's selector. Where the adapter's `merged` is called it is the raw selector the
+    /// adapter gave; in `Converted::merged` it is converted to XPath, as a finding's is, after the
+    /// adapter's findings were converted with the others.
     pub record: String,
+    /// The table the record came from, by what the source calls its kind (`MedicationRequest`,
+    /// not `MedicationStatement`), else the table's kind: the array a key stands for can depend
+    /// on it.
+    pub table: String,
     /// The link the nodes hang from.
     pub link: String,
     /// The key of the node that is not written.
@@ -675,6 +681,11 @@ pub fn convert_asking(
                 .into_iter()
                 .map(|merge| Merged {
                     record: record.selector.clone(),
+                    table: table
+                        .source_type
+                        .as_deref()
+                        .unwrap_or(&table.kind)
+                        .to_owned(),
                     link: merge.link,
                     merged: merge.merged,
                     kept: merge.kept,
