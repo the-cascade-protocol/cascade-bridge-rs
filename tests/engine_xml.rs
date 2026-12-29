@@ -1,10 +1,10 @@
 //! What the converter does for an adapter of an XML source, shown on a small one: a document
 //! is `<list>` of `<item>` elements, each item a record.
 
-use cascade_convert::rules::shared;
 use cascade_convert::xml::Namespaces;
 use cascade_convert::{
-    accepts, convert_asking, Adapter, Asked, CodeSystems, Index, Record, Release, Source, Table,
+    accepts, convert_asking, literal, Adapter, Asked, CodeSystems, Ctx, Index, Make, Object, Out,
+    Params, Record, Release, Rule, Source, Subject, Table,
 };
 use serde_json::Value;
 
@@ -16,6 +16,7 @@ becomes: ex:Item
 rows:
   - { path: name/text(), predicate: ex:name, rule: text }
   - { path: '@code', rule: not-carried, gap: ex:codeNotCarried }
+  - { path: name/text(), predicate: ex:part, rule: twin }
 ";
 const DOCUMENT: &str = r#"<list xmlns="urn:example:list">
   <item code="c"><name>one</name><extra>x</extra></item>
@@ -24,6 +25,46 @@ const DOCUMENT: &str = r#"<list xmlns="urn:example:list">
 /// The first item and the second, as XPath from the document's top.
 const FIRST: &str = "/*[local-name()='list' and namespace-uri()='urn:example:list']/*[local-name()='item' and namespace-uri()='urn:example:list'][1]";
 const SECOND: &str = "/*[local-name()='list' and namespace-uri()='urn:example:list']/*[local-name()='item' and namespace-uri()='urn:example:list'][2]";
+
+/// A rule of this file's own: it writes its value as two nodes that say the same.
+struct Twin {
+    predicate: String,
+}
+
+impl Twin {
+    fn make(row: &mut Params) -> Result<Box<dyn Rule>, String> {
+        Ok(Box::new(Twin {
+            predicate: row.predicate()?,
+        }))
+    }
+}
+
+impl Rule for Twin {
+    fn apply<'t>(&'t self, value: &Value, _: &str, _: &Ctx, out: &mut Out<'_, 't>) {
+        let Some(written) = literal(value) else {
+            return;
+        };
+        for key in ["one", "two"] {
+            out.write_on(
+                Subject::Version,
+                &self.predicate,
+                Object::Node(key.to_owned()),
+            );
+            out.write_on(
+                Subject::Node(key.to_owned()),
+                "urn:example#partName",
+                written.clone(),
+            );
+        }
+    }
+}
+
+fn shared(name: &str) -> Option<Make> {
+    match name {
+        "twin" => Some(Twin::make as Make),
+        other => cascade_convert::rules::shared(other),
+    }
+}
 
 struct Listed {
     tables: Vec<Table>,
@@ -129,6 +170,16 @@ fn a_record_is_selected_in_the_document_by_xpath() {
         2
     );
     assert!(!graph.contains("rfc6901"));
+}
+
+#[test]
+fn a_node_merged_into_its_twin_is_reported_at_its_record_by_xpath() {
+    let merged = converted(Asked::default()).merged;
+    let at: Vec<(&str, &str, &str)> = merged
+        .iter()
+        .map(|merge| (&*merge.record, &*merge.merged, &*merge.kept))
+        .collect();
+    assert_eq!(at, [(FIRST, "two", "one"), (SECOND, "two", "one")]);
 }
 
 #[test]

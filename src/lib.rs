@@ -6,6 +6,7 @@ mod codes;
 mod convert;
 mod facts;
 mod naming;
+mod nodes;
 mod numbers;
 pub mod organization;
 pub mod package;
@@ -21,7 +22,7 @@ pub mod write;
 pub mod xml;
 
 pub use codes::{CodeSystems, Scheme};
-pub use convert::{accepts, convert, convert_asking, Asked, Converted, NotCarried};
+pub use convert::{accepts, convert, convert_asking, Asked, Converted, Merged, NotCarried};
 pub use facts::{normalised_base_url, Facts, Supplied};
 pub use naming::{ni_name, record_name};
 pub use package::{load, Packaged};

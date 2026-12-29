@@ -6,8 +6,9 @@
 //! `version#node` and `arrival` for what the converter names, and prefixed names for IRIs.
 
 use crate::codes::CodeSystems;
-use crate::convert::Names;
+use crate::convert::{unnamed_node, Names};
 use crate::facts::{Facts, Supplied};
+use crate::nodes::name_nodes;
 use crate::rule::{Ctx, Held, Index, Out, Record, Source};
 use crate::table::{Make, RowFile};
 use regex::Regex;
@@ -138,12 +139,15 @@ pub fn run(
         };
         row.run(&given, &ctx, &mut out, &mut |_| {});
 
+        let nodes = name_nodes(&statements, &|label| unnamed_node("document", "", label))
+            .map_err(|why| format!("{}: {why}", vector.name))?;
         let names = Names {
             record: "record",
             version: "version",
             arrival: "arrival",
             document: "document",
             place: "",
+            nodes: &nodes.names,
         };
         let written: BTreeSet<String> = statements
             .iter()

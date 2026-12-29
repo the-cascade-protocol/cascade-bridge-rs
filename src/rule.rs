@@ -115,7 +115,8 @@ pub struct Finding {
 pub enum Subject {
     Record,
     Version,
-    /// A node nested in the version, named by the version, `#` and this.
+    /// A node nested in the version, told from the others of the record by this key, which only
+    /// means something while the record is converted: the converter names the node by its content.
     Node(String),
     Arrival,
     /// The document the record was read from.
@@ -127,7 +128,8 @@ pub enum Subject {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Object {
     Term(Term),
-    /// A node nested in the version.
+    /// A node nested in the version, by the key its statements are written under. A statement
+    /// whose object is a node gives the node's parent, its link and its key together.
     Node(String),
     /// A node with no name of its own, told from the record's others by this.
     Unnamed(String),

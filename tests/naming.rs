@@ -2,8 +2,8 @@
 //! tests/vectors/naming/manifest.ttl).
 
 use cascade_convert::{
-    convert, ni_name, record_name, Adapter, CodeSystems, Converted, Ctx, Index, Make, Object, Out,
-    Params, Record, Release, Rule, Source, Subject, Table,
+    convert, ni_name, record_name, Adapter, CodeSystems, Converted, Ctx, Index, Make, Merged,
+    Object, Out, Params, Record, Release, Rule, Source, Subject, Table,
 };
 use oxrdf::{NamedOrBlankNode, Term, Triple};
 use oxttl::TurtleParser;
@@ -319,7 +319,7 @@ fn named(vector: &str) -> (String, Vec<String>) {
 #[test]
 fn each_node_vector_of_the_vocabulary_gives_its_version_and_every_node_its_name() {
     let vectors = node_vectors();
-    assert_eq!(vectors.len(), 7);
+    assert_eq!(vectors.len(), 8);
     let mut failures = Vec::new();
     for vector in &vectors {
         let (version, lines) = version_of(&converted(&vector.input).unwrap().graph);
@@ -363,4 +363,232 @@ fn equal_children_under_two_parents_are_two_nodes_of_two_names() {
     let (_, lines) = named("node-equal-children-under-two-parents");
     let quantities = lines.iter().filter(|line| line.contains("#decimalValue"));
     assert_eq!(quantities.count(), 2);
+}
+
+const CASCADE: &str = "https://ns.cascadeprotocol.org/cascade#";
+
+/// A line of N-Triples of a version's: `subject` and `object` as they are written there.
+fn line(subject: &str, predicate: &str, object: &str) -> String {
+    format!("{subject} <{CASCADE}{predicate}> {object} .\n")
+}
+
+/// A dosage under the key `key` and a dose quantity of one tablet under it, with `extra` lines.
+fn dosage(key: &str, per_day: u32) -> String {
+    let quantity = format!("_:{key}Quantity");
+    [
+        line(THIS_VERSION_NODE, "structuredDosage", &format!("_:{key}")),
+        line(
+            &format!("_:{key}"),
+            "dosageRepeatFrequency",
+            &format!("\"{per_day}\"^^<http://www.w3.org/2001/XMLSchema#integer>"),
+        ),
+        line(&format!("_:{key}"), "dosageDoseQuantity", &quantity),
+        line(&quantity, "unitText", "\"tablet\""),
+    ]
+    .concat()
+}
+
+const THIS_VERSION_NODE: &str = "<urn:cascade:this-version>";
+
+fn names_of(graph: &str) -> Vec<String> {
+    let (version, lines) = version_of(graph);
+    let node = format!("{THIS_VERSION}#");
+    let mut names: Vec<String> = lines
+        .iter()
+        .flat_map(|line| line.split(['<', '>']))
+        .filter_map(|part| part.strip_prefix(node.as_str()))
+        .map(|name| name.to_owned())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    assert!(version.starts_with("ni:///sha-256;"));
+    names
+}
+
+#[test]
+fn identical_siblings_are_reported_as_merged_by_the_keys_the_adapter_gave_and_not_again_for_their_quantity(
+) {
+    let converted = converted(&[dosage("first", 1), dosage("second", 1)].concat()).unwrap();
+    assert_eq!(
+        converted.merged,
+        [Merged {
+            record: "/items/0".to_owned(),
+            link: format!("{CASCADE}structuredDosage"),
+            merged: "second".to_owned(),
+            kept: "first".to_owned(),
+        }]
+    );
+}
+
+#[test]
+fn the_sibling_listed_first_is_the_one_kept_whatever_its_key() {
+    let converted = converted(&[dosage("z", 1), dosage("a", 1)].concat()).unwrap();
+    assert_eq!(converted.merged.len(), 1);
+    assert_eq!(
+        (&*converted.merged[0].merged, &*converted.merged[0].kept),
+        ("a", "z")
+    );
+}
+
+#[test]
+fn three_identical_siblings_are_two_merges_into_the_first() {
+    let all = [dosage("a", 1), dosage("b", 1), dosage("c", 1)].concat();
+    let converted = converted(&all).unwrap();
+    let merges: Vec<(&str, &str)> = converted
+        .merged
+        .iter()
+        .map(|merge| (&*merge.merged, &*merge.kept))
+        .collect();
+    assert_eq!(merges, [("b", "a"), ("c", "a")]);
+    assert_eq!(names_of(&converted.graph).len(), 2);
+}
+
+#[test]
+fn siblings_that_differ_are_no_merge_and_a_node_written_twice_under_one_key_is_no_merge() {
+    let differ = converted(&[dosage("a", 1), dosage("b", 2)].concat()).unwrap();
+    assert!(differ.merged.is_empty());
+    let twice = converted(&[dosage("a", 1), dosage("a", 1)].concat()).unwrap();
+    assert!(twice.merged.is_empty());
+    assert_eq!(names_of(&twice.graph).len(), 2);
+}
+
+#[test]
+fn a_node_with_nothing_said_of_it_is_named_by_the_hash_of_no_lines() {
+    let converted = converted(&line(THIS_VERSION_NODE, "structuredDosage", "_:empty")).unwrap();
+    // The first 16 characters of the base64url SHA-256 of the empty text.
+    assert_eq!(
+        names_of(&converted.graph),
+        ["structured-dosage-47DEQpj8HBSa-_TI"]
+    );
+}
+
+#[test]
+fn a_links_name_is_in_kebab_case_by_the_letters_a_to_z_alone() {
+    let nt = line(THIS_VERSION_NODE, "fooÉBarURL", "_:empty");
+    let names = names_of(&converted(&nt).unwrap().graph);
+    assert_eq!(names.len(), 1);
+    assert!(names[0].starts_with("fooÉ-bar-u-r-l-"), "{}", names[0]);
+}
+
+#[test]
+fn a_padded_time_is_named_by_its_property_under_a_version_and_under_a_node() {
+    let property = format!("<{CASCADE}dosageBoundsPeriodStart>");
+    let padded = |parent: &str, key: &str| {
+        [
+            line(parent, "paddedDateTime", &format!("_:{key}")),
+            line(&format!("_:{key}"), "paddedDateTimeProperty", &property),
+            line(&format!("_:{key}"), "timeAsWritten", "\"2026030614\""),
+        ]
+        .concat()
+    };
+    let nt = [
+        dosage("first", 1),
+        padded("_:first", "under"),
+        padded(THIS_VERSION_NODE, "above"),
+    ]
+    .concat();
+    let names = names_of(&converted(&nt).unwrap().graph);
+    assert!(
+        names.contains(&"padded-dosageBoundsPeriodStart".to_owned()),
+        "{names:?}"
+    );
+    assert!(names
+        .iter()
+        .any(|name| name.starts_with("structured-dosage-")
+            && name.ends_with("-padded-dosageBoundsPeriodStart")));
+}
+
+#[test]
+fn a_value_absent_for_a_reason_under_a_node_is_named_by_its_property() {
+    let nt = [
+        dosage("first", 1),
+        line("_:first", "valueAbsentForReason", "_:absent"),
+        line(
+            "_:absent",
+            "absentValueProperty",
+            &format!("<{CASCADE}dosageBoundsPeriodStart>"),
+        ),
+        line("_:absent", "absentReasonCode", "<urn:example:unknown>"),
+    ]
+    .concat();
+    let names = names_of(&converted(&nt).unwrap().graph);
+    assert!(
+        names
+            .iter()
+            .any(|name| name.ends_with("-absent-dosageBoundsPeriodStart")),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn a_node_that_names_no_one_property_or_two_is_refused() {
+    let padded = |properties: &[&str]| {
+        let mut nt = line(THIS_VERSION_NODE, "paddedDateTime", "_:p");
+        for property in properties {
+            nt += &line(
+                "_:p",
+                "paddedDateTimeProperty",
+                &format!("<{CASCADE}{property}>"),
+            );
+        }
+        nt
+    };
+    assert!(converted(&padded(&[])).is_err());
+    assert!(converted(&padded(&["a", "b"])).is_err());
+    assert!(converted(&padded(&["a"])).is_ok());
+}
+
+#[test]
+fn two_padded_times_of_one_property_that_say_different_texts_are_refused() {
+    let padded = |key: &str, written: &str| {
+        [
+            line(THIS_VERSION_NODE, "paddedDateTime", &format!("_:{key}")),
+            line(
+                &format!("_:{key}"),
+                "paddedDateTimeProperty",
+                &format!("<{CASCADE}a>"),
+            ),
+            line(
+                &format!("_:{key}"),
+                "timeAsWritten",
+                &format!("\"{written}\""),
+            ),
+        ]
+        .concat()
+    };
+    assert!(converted(&[padded("x", "2026030614"), padded("y", "2026030614")].concat()).is_ok());
+    let refused = converted(&[padded("x", "2026030614"), padded("y", "2026030615")].concat());
+    assert!(refused.is_err_and(|why| why.contains("differ")));
+}
+
+#[test]
+fn a_node_linked_from_two_places_or_from_none_is_refused() {
+    let two = [
+        dosage("a", 1),
+        line("_:a", "dosageDoseQuantity", "_:aQuantity"),
+        line(THIS_VERSION_NODE, "structuredDosage", "_:aQuantity"),
+    ]
+    .concat();
+    assert!(converted(&two).is_err_and(|why| why.contains("two places")));
+    let none = [dosage("a", 1), line("_:lost", "unitText", "\"x\"")].concat();
+    assert!(converted(&none).is_err_and(|why| why.contains("no version")));
+    let ring = [
+        line("_:x", "structuredDosage", "_:y"),
+        line("_:y", "structuredDosage", "_:x"),
+    ]
+    .concat();
+    assert!(converted(&ring).is_err());
+}
+
+#[test]
+fn a_chain_of_150_nodes_is_named_by_every_step_above_it() {
+    let mut nt = line(THIS_VERSION_NODE, "structuredDosage", "_:n0");
+    for at in 0..149 {
+        nt += &line(&format!("_:n{at}"), "doseRange", &format!("_:n{}", at + 1));
+    }
+    nt += &line("_:n149", "unitText", "\"tablet\"");
+    let names = names_of(&converted(&nt).unwrap().graph);
+    assert_eq!(names.len(), 150);
+    let deepest = names.iter().map(String::len).max().unwrap();
+    assert!(deepest > 150 * 20, "{deepest}");
 }
