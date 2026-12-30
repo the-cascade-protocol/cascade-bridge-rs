@@ -455,7 +455,7 @@ fn named(vector: &str) -> (String, Vec<String>) {
 #[test]
 fn each_node_vector_of_the_vocabulary_gives_its_version_and_every_node_its_name() {
     let vectors = node_vectors();
-    assert_eq!(vectors.len(), 29);
+    assert_eq!(vectors.len(), 37);
     let mut failures = Vec::new();
     for vector in &vectors {
         let record = TurtleParser::new()
