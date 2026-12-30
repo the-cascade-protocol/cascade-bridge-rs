@@ -281,14 +281,9 @@ impl Tree<'_, '_> {
         Ok(gathered)
     }
 
-    /// A node: its step from the link it hangs from, and what stands in it. A node may hang from
-    /// the document or from a node of the document, and only a padded time hangs from either.
+    /// A node: its step from the link it hangs from, and what stands in it. A node hanging from
+    /// the document or from a node of the document is named as one of a version is.
     fn settle(&self, key: &str, link: &str) -> Result<Settled, String> {
-        if self.under == Under::Document && link != PADDED_DATE_TIME {
-            return Err(format!(
-                "the node {key} hangs from the document or a node of it by {link}: only a padded time does"
-            ));
-        }
         let mut gathered = self.gather(Some(key))?;
         let mut lines: Vec<String> = gathered.rows.iter().map(Row::line).collect();
         lines.sort_unstable();
