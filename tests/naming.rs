@@ -455,7 +455,7 @@ fn named(vector: &str) -> (String, Vec<String>) {
 #[test]
 fn each_node_vector_of_the_vocabulary_gives_its_version_and_every_node_its_name() {
     let vectors = node_vectors();
-    assert_eq!(vectors.len(), 20);
+    assert_eq!(vectors.len(), 29);
     let mut failures = Vec::new();
     for vector in &vectors {
         let record = TurtleParser::new()
@@ -705,6 +705,29 @@ fn a_padded_time_of_the_document_is_named_by_its_property_under_the_document_and
     );
 }
 
+#[test]
+fn a_node_of_the_document_is_named_by_its_link_and_content_as_a_node_of_a_version_is() {
+    let participant = |parent: &str, node: &str| {
+        [
+            format!("{parent} <{CASCADE}legalAuthenticator> {node} .\n"),
+            format!("{node} <{CASCADE}participantOrganizationName> \"Lind Clinic\" .\n"),
+        ]
+        .concat()
+    };
+    let of_version = converted(&participant(THIS_VERSION_NODE, "_:who")).unwrap();
+    let step = names_of(&of_version.graph).remove(0);
+    assert!(step.starts_with("legal-authenticator-"), "{step}");
+
+    let of_document = converted(&participant(
+        &format!("<{THIS_DOCUMENT}>"),
+        &format!("<{THIS_DOCUMENT}#who>"),
+    ))
+    .unwrap();
+    let document = document_name(&of_document.graph);
+    let link = format!("<{document}> <{CASCADE}legalAuthenticator> <{document}#{step}> .");
+    assert!(of_document.graph.lines().any(|line| line == link), "{link}");
+}
+
 /// The document's name: the subject of the line that says it is an entity.
 fn document_name(graph: &str) -> String {
     let said =
@@ -721,7 +744,7 @@ fn document_name(graph: &str) -> String {
 }
 
 #[test]
-fn what_hangs_from_the_document_is_a_padded_time_of_one_property_and_nothing_else() {
+fn what_hangs_from_the_document_is_linked_from_it_and_a_padded_time_there_is_of_one_property() {
     let node = |key: &str| format!("<{THIS_DOCUMENT}#{key}>");
     let padded = |key: &str, property: &str, written: &str| {
         [
@@ -750,11 +773,6 @@ fn what_hangs_from_the_document_is_a_padded_time_of_one_property_and_nothing_els
     assert!(converted(&unnamed).is_err_and(|why| why.contains("no one property")));
     let two = [one.clone(), padded("x", "urn:example:other", "2013")].concat();
     assert!(converted(&two).is_err_and(|why| why.contains("no one property")));
-    let other_link = format!(
-        "<{THIS_DOCUMENT}> <{CASCADE}structuredDosage> {} .\n",
-        node("x")
-    );
-    assert!(converted(&other_link).is_err_and(|why| why.contains("only a padded time")));
     let lost = format!("{} <{CASCADE}timeAsWritten> \"2013\" .\n", node("x"));
     assert!(converted(&lost).is_err_and(|why| why.contains("no document")));
     let by_a_version = format!(
