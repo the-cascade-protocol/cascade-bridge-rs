@@ -21,3 +21,10 @@ repositories, and each builds this crate into its own module.
 - **Every dependency is pinned exactly**, and `Cargo.lock` is committed.
 
 [`CONTRIBUTING.md`](CONTRIBUTING.md) has the commands a change must pass and how a commit is written.
+
+## Nightly runs
+
+Some checks run only at night, and nobody is told when one fails. Look at the last nightly run of each workflow when you
+start or plan an epic, and when a wave or other large part of one is done; not in between:
+`gh run list --event schedule --limit 5`. A failure gets an issue, or a line on the one it has, before new work is
+planned. Look also at when it last ran: a nightly run that has stopped shows no failure.
