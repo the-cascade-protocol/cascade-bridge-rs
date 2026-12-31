@@ -79,23 +79,30 @@ fn files_of(folder: &Path, from: &Path, found: &mut Vec<PathBuf>) {
 /// then a missing variable fails, so a renamed variable cannot turn the check off unseen.
 #[test]
 fn the_copies_of_the_vocabularys_naming_vectors_are_the_vocabularys_at_the_named_commit() {
-    drift_from("CASCADE_VOCABULARY", "at the commit vocabulary-rev names");
+    let expected = std::env::var_os("CI").is_some();
+    drift_from(
+        "CASCADE_VOCABULARY",
+        expected,
+        "at the commit vocabulary-rev names",
+    );
 }
 
 #[test]
 fn the_copies_of_the_vocabularys_naming_vectors_are_the_vocabularys_on_its_main() {
-    drift_from("CASCADE_VOCABULARY_MAIN", "on its main");
+    let nightly = std::env::var_os("GITHUB_EVENT_NAME")
+        .is_some_and(|event| event == "schedule" || event == "workflow_dispatch");
+    drift_from("CASCADE_VOCABULARY_MAIN", nightly, "on its main");
 }
 
-fn drift_from(variable: &str, said: &str) {
+fn drift_from(variable: &str, expected: bool, said: &str) {
     let ours = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/naming");
     let rev = std::fs::read_to_string(ours.join("vocabulary-rev")).unwrap();
     let rev = rev.trim();
     assert_eq!(rev.len(), 40, "vocabulary-rev holds a full commit hash");
-    let Some(vocabulary) = std::env::var_os(variable) else {
+    let Some(vocabulary) = std::env::var_os(variable).filter(|folder| !folder.is_empty()) else {
         assert!(
-            std::env::var_os("CI").is_none(),
-            "CI is set and {variable} is not: the copies would be compared with nothing"
+            !expected,
+            "this run expects {variable} and it is not set: the copies would be compared with nothing"
         );
         eprintln!("{variable} is not set: the copies were not compared {said}");
         return;
