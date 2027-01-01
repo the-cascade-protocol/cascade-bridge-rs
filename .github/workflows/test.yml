@@ -5,6 +5,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The copies are compared with the vocabulary's main only here and when started by hand: a change there turns
+  # this red, not every pull request.
+  schedule:
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -40,7 +44,8 @@ jobs:
           sparse-checkout: tests/vectors/naming
           persist-credentials: false
       # And the vocabulary's main: a later commit there that changes a vector fails the copies too.
-      - uses: actions/checkout@v7
+      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@v7
         with:
           repository: the-cascade-protocol/cascade-vocabulary
           ref: main
@@ -50,4 +55,4 @@ jobs:
       - run: cargo test --locked
         env:
           CASCADE_VOCABULARY: ${{ github.workspace }}/cascade-vocabulary
-          CASCADE_VOCABULARY_MAIN: ${{ github.workspace }}/cascade-vocabulary-main
+          CASCADE_VOCABULARY_MAIN: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}/cascade-vocabulary-main', github.workspace) || '' }}
